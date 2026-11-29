@@ -113,6 +113,7 @@ import { CaptureErrorFilter } from './common/filters/capture-error.filter';
   controllers: [AppController],
   providers: [
     AppService,
+    ServerHttpLoggerMiddleware,
     { provide: APP_FILTER, useClass: CaptureErrorFilter },
     { provide: APP_GUARD, useClass: CustomThrottlerGuard },
   ],

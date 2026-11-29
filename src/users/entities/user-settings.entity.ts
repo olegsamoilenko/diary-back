@@ -1,6 +1,7 @@
 import type { CheckinSettings } from '../types/checkin-settings';
 import type { MetricTracking } from '../types/metric-tracking';
 import type { ThemeSelection } from '../types/theme-selection';
+import { DEFAULT_SHORT_AI_REFLECTION_ENABLED } from '../types/settings';
 import {
   Column,
   Entity,
@@ -78,7 +79,7 @@ export class UserSettings {
   @Column({ type: 'boolean', nullable: true, default: null })
   checkinAiAnalysisEnabledByDefault: boolean | null;
 
-  @Column({ type: 'boolean', default: true })
+  @Column({ type: 'boolean', default: DEFAULT_SHORT_AI_REFLECTION_ENABLED })
   shortAiReflectionEnabled: boolean;
 
   @Column({ type: 'varchar', length: 16, default: 'ask' })

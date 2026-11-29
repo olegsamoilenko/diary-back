@@ -3,13 +3,30 @@ import type OpenAI from 'openai';
 /** Preserve prompt text/order; map cache boundaries to supported Responses input blocks. */
 export function toResponsesRequest(
   request: OpenAI.Chat.ChatCompletionCreateParams,
+  journalFollowUp = false,
 ) {
   const cache = request as typeof request & {
     prompt_cache_key?: string;
     prompt_cache_options?: { mode: 'explicit' };
   };
+  const messages = [...request.messages];
+  if (journalFollowUp) {
+    const taskIndex = messages.findLastIndex(
+      (message) =>
+        message.role === 'user' &&
+        typeof message.content === 'string' &&
+        message.content.startsWith('[RESPONSE_TASK]\n') &&
+        message.content.endsWith('\n[/RESPONSE_TASK]'),
+    );
+    const question = messages[taskIndex + 1];
+    if (taskIndex >= 0 && question?.role === 'user') {
+      // The question reappears verbatim in history. Move the volatile task after
+      // it so the latest assistant boundary can advance to a reusable input.
+      messages.splice(taskIndex, 2, question, messages[taskIndex]);
+    }
+  }
   let pendingAssistantBoundary = false;
-  const input = request.messages.map((message) => {
+  const input = messages.map((message) => {
     if (
       message.role !== 'system' &&
       message.role !== 'user' &&

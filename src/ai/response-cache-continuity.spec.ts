@@ -90,6 +90,14 @@ function fixture() {
       false,
       'memory_capsules_v2',
       Date.UTC(2026, 8, 20, 8),
+      undefined,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      undefined,
+      true,
     );
     return execute.mock.calls.at(-1)![0];
   };
@@ -104,7 +112,7 @@ function prefix(request: AiResponseRequest, index: number) {
 
 describe('source and dialog cache continuity', () => {
   it.each(['dialog', 'checkin_dialog'] as const)(
-    'replays the complete previous %s request with its original time',
+    'replays the previous %s question with its original time before the new task',
     async (mode) => {
       const f = fixture();
       const text = ' <b>Question</b>&nbsp;one ';
@@ -119,15 +127,17 @@ describe('source and dialog cache continuity', () => {
         'Next',
         { ...f.time, nowLocalText: '2026-09-21 18:00' },
       );
-      expect(next.messages.slice(0, first.messages.length)).toEqual(
-        first.messages,
-      );
+      expect(next.messages.slice(0, -2)).toEqual([
+        ...first.messages.slice(0, -2),
+        first.messages.at(-1),
+        { role: 'assistant', content: 'A: Answer' },
+      ]);
       expect(next.messages.at(-1)?.content).toContain('2026-09-21 18:00');
       expect(JSON.stringify(next.messages)).not.toContain('timeContext');
       const legacy = await f.generate(mode, [
         { role: 'user', content: 'Q: Old question' },
       ]);
-      expect(legacy.messages.at(-2)).toEqual({
+      expect(legacy.messages.at(-3)).toEqual({
         role: 'user',
         content: 'Q: Old question',
       });
@@ -164,6 +174,10 @@ describe('source and dialog cache continuity', () => {
           { role: 'assistant', content: `A: answer ${turn}` },
         );
         const next = await f.generate(dialog, history);
+        const nextTask = next.messages.at(-2)?.content;
+        const previousTask = previous.messages.at(-2)?.content;
+        expect(nextTask).toMatch(/^\[RESPONSE_TASK\][\s\S]*\[\[NEMORY_CREATE:/);
+        expect(nextTask).not.toBe(previousTask);
         expect(prefix(next, lastIndex(previous))).toEqual(
           prefix(previous, lastIndex(previous)),
         );

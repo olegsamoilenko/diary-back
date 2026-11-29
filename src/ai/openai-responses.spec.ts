@@ -486,3 +486,70 @@ describe('uncapped main response transport', () => {
     expect(request).not.toHaveProperty('max_output_tokens');
   });
 });
+
+describe('journal follow-up cache boundaries with a source photo', () => {
+  it('carries the marked question into the next turn before its changed task', () => {
+    const source = {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Saved journal entry' },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AA==' } },
+      ],
+    } as const;
+    const reflection = {
+      role: 'assistant',
+      content: [
+        {
+          type: 'text',
+          text: 'Original reflection',
+          prompt_cache_breakpoint: { mode: 'explicit' },
+        },
+      ],
+    } as const;
+    const question = { role: 'user', content: 'First question' } as const;
+    const task = (marker: string) => ({
+      role: 'user' as const,
+      content: `[RESPONSE_TASK]\n[[NEMORY_CREATE:${marker}]]\n[/RESPONSE_TASK]`,
+    });
+    const history = [
+      { ...source, content: [...source.content] },
+      { ...reflection, content: [...reflection.content] },
+    ];
+    const first = toResponsesRequest(
+      {
+        model: 'gpt-5.6-terra',
+        messages: [...history, task('1'), question],
+      },
+      true,
+    );
+    const second = toResponsesRequest(
+      {
+        model: 'gpt-5.6-terra',
+        messages: [
+          ...history,
+          question,
+          { role: 'assistant', content: 'First answer' },
+          task('2'),
+          { role: 'user', content: 'Second question' },
+        ],
+      },
+      true,
+    );
+    const firstInput = first.input as unknown[];
+    expect(firstInput.at(-2)).toEqual({
+      role: 'user',
+      content: [
+        {
+          type: 'input_text',
+          text: question.content,
+          prompt_cache_breakpoint: { mode: 'explicit' },
+        },
+      ],
+    });
+    expect(firstInput.at(-1)).toEqual(task('1'));
+    expect((second.input as unknown[]).slice(0, 3)).toEqual(
+      firstInput.slice(0, 3),
+    );
+    expect((second.input as unknown[]).at(-1)).toEqual(task('2'));
+  });
+});

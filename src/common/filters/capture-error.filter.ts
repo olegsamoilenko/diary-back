@@ -5,12 +5,14 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AiErrorReporterService } from 'src/ai-errors/ai-error-reporter.service';
 import { MediaStatusNotFoundException } from 'src/ai/media/media-status-not-found.exception';
 
 import { diagnosticErrorExtras } from 'src/logs/sanitizeDiagnostic';
+import { isJsonBodyLimitError } from '../configure-body-parsers';
 
 type RequestContext = {
   user?: Record<string, unknown>;
@@ -67,10 +69,16 @@ export class CaptureErrorFilter implements ExceptionFilter {
     const req = ctx.getRequest<Request>();
     const res = ctx.getResponse<Response>();
 
-    const status =
+    const httpException =
       exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        ? exception
+        : isJsonBodyLimitError(exception)
+          ? new PayloadTooLargeException()
+          : null;
+    const status =
+      httpException?.getStatus() ?? HttpStatus.INTERNAL_SERVER_ERROR;
+    const responseBody = httpException?.getResponse() ?? null;
+    const bodyFields = asRecord(responseBody);
 
     const exceptionData = asRecord(exception);
     const errorName =
@@ -78,12 +86,10 @@ export class CaptureErrorFilter implements ExceptionFilter {
 
     let errorMessage: string | null = null;
 
-    if (exception instanceof HttpException) {
-      const responseData = asRecord(exception.getResponse());
-
+    if (httpException) {
       errorMessage =
-        normalizeMessage(responseData.message) ??
-        normalizeMessage(responseData.error) ??
+        normalizeMessage(bodyFields.message) ??
+        normalizeMessage(bodyFields.error) ??
         normalizeMessage(exceptionData.message);
     } else {
       errorMessage = normalizeMessage(exceptionData.message);
@@ -91,9 +97,6 @@ export class CaptureErrorFilter implements ExceptionFilter {
 
     const stack =
       typeof exceptionData.stack === 'string' ? exceptionData.stack : null;
-    const responseBody =
-      exception instanceof HttpException ? exception.getResponse() : null;
-    const bodyFields = asRecord(responseBody);
     const errorCode =
       normalizeIdentifier(
         bodyFields.errorCode ?? bodyFields.code ?? exceptionData.code,
@@ -157,8 +160,8 @@ export class CaptureErrorFilter implements ExceptionFilter {
       },
     };
 
-    if (exception instanceof HttpException) {
-      res.status(status).json(exception.getResponse());
+    if (httpException) {
+      res.status(status).json(responseBody);
       return;
     }
 

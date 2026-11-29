@@ -1,3 +1,23 @@
+## Short AI reflection default — 28 November 2026
+
+Registration saves `shortAiReflectionEnabled: false` for new accounts. The
+app reflects the saved preference and updates it through user settings. The
+database migration changes the column default for new rows and preserves
+existing settings.
+
+## Journal dialog cache boundaries — 28 November 2026
+
+Entry and check-in follow-ups send the saved context, source, initial reflection
+and dialogue history before `[RESPONSE_TASK]` and the current question. The task
+contains the per-request planner creation identifier and stays after the last
+cache boundary. The cache still marks the saved context and the two latest
+assistant answers where available. Initial entry and check-in analysis keep
+their existing task placement.
+
+For OpenAI Responses, the journal follow-up sends the current question before
+the task block. Responses moves an assistant boundary to the next input block,
+so it can mark a question that will repeat in the next turn's history.
+
 ## Play 284 reminder keys — 24 November 2026
 
 The assistant and dialog extraction HTTP responses format new reminder keys for
@@ -387,9 +407,9 @@ assistant history output_text, text.format, reasoning.effort and max_output_toke
 Prompt text/order, cache key, model and output limits are preserved. Responses
 ignores cache markers on historical assistant output_text. The adapter removes
 those unsupported markers and moves each boundary to the end of the next existing
-nonempty input message. Thus the first dialog caches through the existing dialog
-task, including source text, photo and original answer. Later boundaries also
-include the current question, which is reusable as history in the next turn.
+nonempty input message. Journal dialogs keep the per-request task after the
+current question, so the latest boundary can include the source photo, original
+answer and current question that will repeat in the next turn's history.
 Earlier selected boundaries are retained. No empty/synthetic separator messages
 or role changes are introduced. Chat Completions/Qwen/Claude policies are unchanged.
 No server conversation storage or previous_response_id is introduced; store=false.

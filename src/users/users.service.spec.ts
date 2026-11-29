@@ -504,7 +504,7 @@ describe('UsersService subscription sync flow', () => {
     expect(result).toEqual({ accessToken: 'access', user: { id: 168 } });
     expect(usersSettingsRepository.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        shortAiReflectionEnabled: true,
+        shortAiReflectionEnabled: false,
         aiAnalysisEnabledByDefault: true,
         checkinAiAnalysisEnabledByDefault: false,
         calendarShowEventIcons: true,

@@ -34,6 +34,7 @@ import { ChangeUserAuthDataDto } from './dto/change-user-auth-data.dto';
 import { emailChangeSubject } from '../common/translations';
 import { EmailsService } from 'src/emails/emails.service';
 import { UserSettings } from './entities/user-settings.entity';
+import { DEFAULT_SHORT_AI_REFLECTION_ENABLED } from './types/settings';
 import {
   AcquisitionMetaJson,
   AiModel,
@@ -305,7 +306,7 @@ export class UsersService {
         osVersion,
         osBuildId,
         uniqueId,
-        shortAiReflectionEnabled: true,
+        shortAiReflectionEnabled: DEFAULT_SHORT_AI_REFLECTION_ENABLED,
         aiAnalysisEnabledByDefault: true,
         checkinAiAnalysisEnabledByDefault: false,
         calendarShowEventIcons: true,

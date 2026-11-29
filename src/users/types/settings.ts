@@ -24,6 +24,7 @@ export enum AiModel {
 }
 
 export const DEFAULT_AI_MODEL = AiModel.GPT_5_6_TERRA;
+export const DEFAULT_SHORT_AI_REFLECTION_ENABLED = false;
 
 export const AI_MODEL_STORAGE_VALUES: string[] = Object.values(AiModel);
 

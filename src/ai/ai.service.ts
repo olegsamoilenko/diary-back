@@ -126,7 +126,10 @@ import { RegenerateAiModelAnswer } from './entities/regenerate-ai-model-answer.e
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CONVERSATION_LANGUAGE_LABELS_EN } from 'src/users/constants/conversation-language';
-import { ConversationLanguage } from 'src/users/types/settings';
+import {
+  ConversationLanguage,
+  DEFAULT_SHORT_AI_REFLECTION_ENABLED,
+} from 'src/users/types/settings';
 import { AddPositiveNegativeAiModelAnswerDto } from './dto/add-positive-negative-ai-model-answer.dto';
 import { AiProvider, MODEL_REGISTRY } from './types/providers';
 import { AiPreferencesService } from './ai-preferences.service';
@@ -853,7 +856,9 @@ export class AiService {
     }
 
     if (mode === 'entry' || mode === 'checkin') {
-      generateShortReflection = user.settings.shortAiReflectionEnabled ?? true;
+      generateShortReflection =
+        user.settings.shortAiReflectionEnabled ??
+        DEFAULT_SHORT_AI_REFLECTION_ENABLED;
     }
 
     const metricsBlock = this.buildEntryMetricsBlock(metrics);
@@ -1010,8 +1015,6 @@ export class AiService {
       }
     }
 
-    if (isDialog || isCheckinDialog) appendTask();
-
     const lastDialogs: OpenAiMessage[] = dialogs.flatMap((dialog) => [
       {
         role: dialog.role,
@@ -1040,6 +1043,9 @@ export class AiService {
       messages,
       contextCacheMessageIndex,
     );
+    // The task can contain a per-request planner marker. Place it after all
+    // reusable history so it cannot invalidate a previous history boundary.
+    if (isDialog || isCheckinDialog) appendTask();
 
     const cleanedText = text
       .replace(/<[^>]*>/g, '')
@@ -3076,7 +3082,10 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
     signal?: AbortSignal;
   }): Promise<ProviderGenerationResult> {
     signal?.throwIfAborted();
-    const payload = toResponsesRequest(request);
+    const payload = toResponsesRequest(
+      request,
+      mode === 'dialog' || mode === 'checkin_dialog',
+    );
     const debugRequestId = writeAiRequestDebug({ mode, payload, stablePrefix });
     const options = {
       signal,
