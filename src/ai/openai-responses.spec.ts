@@ -493,7 +493,10 @@ describe('journal follow-up cache boundaries with a source photo', () => {
       role: 'user',
       content: [
         { type: 'text', text: 'Saved journal entry' },
-        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AA==' } },
+        {
+          type: 'image_url',
+          image_url: { url: 'data:image/jpeg;base64,AA==' },
+        },
       ],
     } as const;
     const reflection = {
