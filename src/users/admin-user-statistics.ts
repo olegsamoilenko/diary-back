@@ -1,6 +1,25 @@
 import { BadRequestException } from '@nestjs/common';
 import { SelectQueryBuilder } from 'typeorm';
 import { User } from './entities/user.entity';
+import { logUserMatch } from '../logs/log-user-match';
+import {
+  tourCardFieldsSql,
+  type TourCardFields,
+} from '../logs/tour-card-fields';
+
+export type JourneyLog = { name: string } & TourCardFields;
+export type JourneyProgress = { onboarding?: JourneyLog; tour?: JourneyLog };
+
+// Registration selects the cohort. A later visit can advance either journey.
+export const lastJourneyEventsSql = `
+  SELECT DISTINCT ON (u.id, flow) u.id, l.name,
+    CASE WHEN starts_with(l.name, 'app_tour_') THEN 'tour' ELSE 'onboarding' END AS flow,
+    ${tourCardFieldsSql}
+  FROM users u JOIN logs l ON ${logUserMatch}
+  WHERE u.id = ANY($1::int[]) AND l.source = 'frontend' AND l.ts <= CURRENT_TIMESTAMP
+    AND (l.name ~ '^onboarding_story_[1-4]_(viewed|continued|back|skipped|completed)$'
+      OR l.name ~ '^app_tour_([a-z0-9_]+_viewed|started|ended|skipped|completed)$')
+  ORDER BY u.id, flow, l.ts DESC, l.id DESC`;
 
 export const ADMIN_TIMEZONE = 'Europe/Kyiv';
 export type RegistrationRange = { from: string; to: string };

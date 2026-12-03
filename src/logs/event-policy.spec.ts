@@ -73,6 +73,39 @@ describe('diagnostic event policy', () => {
     expect(shouldSendEvent('unknown_failure', 'error')).toBe(true);
     expect(shouldSendEvent('loader_slow', 'warn')).toBe(true);
     expect(shouldSendEvent('onboarding_story_2_viewed', 'info')).toBe(true);
+    expect(shouldSendEvent('app_tour_create_button_viewed', 'info')).toBe(true);
+    expect(shouldSendEvent('app_tour_today_feed_settings_viewed', 'info')).toBe(
+      true,
+    );
+    expect(shouldSendEvent('app_tour_calendar_date_grid_viewed', 'info')).toBe(
+      true,
+    );
+    expect(shouldSendEvent('app_tour_calendar_settings_viewed', 'info')).toBe(
+      true,
+    );
+    expect(shouldSendEvent('app_tour_tabs_settings_viewed', 'info')).toBe(true);
+    for (const step of [
+      'planner_goal_option',
+      'planner_task_option',
+      'planner_habit_option',
+      'planner_linked_entries',
+      'metrics_charts',
+      'metrics_settings',
+      'conversations_overview',
+      'entry_analysis',
+      'community_overview',
+      'community_welcome',
+      'media_overview',
+      'settings_theme',
+      'settings_font',
+      'settings_time_format',
+      'settings_help',
+      'settings_support',
+    ]) {
+      expect(shouldSendEvent(`app_tour_${step}_viewed`, 'info')).toBe(true);
+    }
+    expect(shouldSendEvent('app_tour_ended', 'info')).toBe(true);
+    expect(shouldSendEvent('app_tour_random_viewed', 'info')).toBe(false);
     expect(shouldSendEvent('query_cache_event', 'info')).toBe(false);
   });
   it('does not write empty/noisy legacy batches and preserves session IDs on allowed events', async () => {

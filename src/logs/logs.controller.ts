@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Headers,
@@ -17,6 +18,7 @@ import type { Request } from 'express';
 import { v4 as uuidv4, validate as isUuid } from 'uuid';
 import { LogsLevel } from './types';
 import { AuthGuard } from '@nestjs/passport';
+import { registrationRange } from '../users/admin-user-statistics';
 
 @Controller('logs')
 export class LogsController {
@@ -59,9 +61,27 @@ export class LogsController {
     @Query('searchTerm') searchTerm?: string,
     @Query('page') page = '1',
     @Query('limit') limit = '10',
+    @Query('profileId') profileId?: string,
+    @Query('event') event?: string,
   ) {
     const p = Number(page) || 1;
     const l = Number(limit) || 50;
+    if (profileId !== undefined) {
+      if (!/^\d+$/.test(profileId) || +profileId < 1 || +profileId > 2147483647)
+        throw new BadRequestException('Вкажіть коректний ID користувача.');
+      registrationRange(startDate, endDate);
+      return this.svc.getLogs(
+        startDate,
+        endDate,
+        level,
+        undefined,
+        undefined,
+        searchTerm,
+        p,
+        l,
+        { id: +profileId, event },
+      );
+    }
     return await this.svc.getLogs(
       startDate,
       endDate,

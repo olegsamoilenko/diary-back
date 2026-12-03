@@ -2,6 +2,11 @@ import { describe, expect, it } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
 import { UsersService } from './users.service';
 import { returningUsersForDaySql } from './admin-returning-users';
+import {
+  profileActivitySql,
+  profileDayLogsSql,
+  profileLogDetailSql,
+} from './admin-profile-activity';
 
 const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
 (container ? describe : describe.skip)(
@@ -12,13 +17,18 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
       new Date(now - days * 86400000).toISOString().slice(0, 10);
     const from = dateAgo(4);
     const to = dateAgo(2);
-    const fixtures = `users(id, uuid, "createdAt") AS (
+    const fixtures = `users(id, uuid, "createdAt", "firstPageVisits") AS (
       SELECT i, 'user-' || i,
         ((CASE WHEN i = 4 THEN $1::date ELSE $1::date - 1 END)::timestamp
-           AT TIME ZONE $3) AT TIME ZONE 'UTC'
+           AT TIME ZONE $3) AT TIME ZONE 'UTC',
+        CASE WHEN i = 4 THEN jsonb_build_object('settings-plans',
+          (($1::date + 2)::timestamp AT TIME ZONE $3)) ELSE '{}'::jsonb END
       FROM generate_series(1, 9) i
     ), logs AS (
-      SELECT ($1::date::timestamp AT TIME ZONE $3) + minutes * interval '1 minute' AS ts,
+      SELECT row_number() OVER () AS id,
+        NULL::uuid AS "requestId", NULL::timestamptz AS "createdAt",
+        NULL::inet AS ip, NULL::text AS ua, NULL::jsonb AS device,
+        ($1::date::timestamp AT TIME ZONE $3) + minutes * interval '1 minute' AS ts,
         id AS "userId", uuid AS "userUuid", 'frontend' AS source, 'info' AS level,
         CASE WHEN id = 1 THEN build || '-session' END AS "sessionId",
         jsonb_build_object('appBuild', build) AS "appData", name,
@@ -67,7 +77,9 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
     ),`;
 
     function queryPostgres(sql: string, params: (string | number)[]) {
-      const query = sql.replace(/^WITH /, `WITH ${fixtures} `);
+      const query = /^WITH /.test(sql)
+        ? sql.replace(/^WITH /, `WITH ${fixtures} `)
+        : `WITH ${fixtures.slice(0, -1)} ${sql}`;
       const args = params
         .map((param) =>
           typeof param === 'string' ? `'${param}'` : String(param),
@@ -91,8 +103,106 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
           timeout: 30000,
         },
       );
-      return JSON.parse(output.trim()) as unknown;
+      return JSON.parse(output.trim() || 'null') as unknown;
     }
+
+    it('includes registration day, later opens and durable first pages in a single profile', () => {
+      const args = [from, to, 'Europe/Kyiv', 4];
+      const days = queryPostgres(profileActivitySql, args) as {
+        visitTimes: string[];
+        firstPages: unknown[];
+        logCount: number;
+        actions: unknown[];
+      }[];
+      expect(
+        days.map((d) => [
+          d.visitTimes.length,
+          d.actions.length,
+          d.logCount,
+          d.firstPages.length,
+        ]),
+      ).toEqual([
+        [0, 0, 0, 1],
+        [1, 0, 1, 0],
+        [1, 1, 1, 0],
+      ]);
+      const legacy = queryPostgres(profileActivitySql, [
+        from,
+        to,
+        'Europe/Kyiv',
+        2,
+      ]);
+      expect(legacy).toEqual([
+        expect.objectContaining({
+          date: from,
+          logCount: 2,
+          uncertainLegacyCount: true,
+          visitTimes: [expect.any(String)],
+        }),
+      ]);
+      const mixed = queryPostgres(profileActivitySql, [
+        from,
+        to,
+        'Europe/Kyiv',
+        1,
+      ]) as typeof days;
+      expect(mixed.map((d) => [d.visitTimes.length, d.actions.length])).toEqual(
+        [
+          [0, 1],
+          [3, 9],
+        ],
+      );
+    });
+
+    it('pages only logs for the requested day and owner, with technical logs optional', () => {
+      const args = [from, from, 'Europe/Kyiv', 1];
+      const readPage = (all: boolean, limit: number, offset: number) =>
+        (
+          queryPostgres(profileDayLogsSql, [
+            ...args,
+            String(all),
+            limit,
+            offset,
+          ]) as { total: number; rows: { id: string }[] }[]
+        )[0];
+      expect(readPage(false, 2, 0).total).toBe(3);
+      const { rows, total } = readPage(true, 50, 0);
+      expect(total).toBe(5);
+      expect(readPage(true, 2, 2)).toEqual({ total, rows: rows.slice(2, 4) });
+      expect(readPage(true, 2, 6)).toEqual({ total, rows: [] });
+      const logId = rows[0].id;
+      expect(queryPostgres(profileLogDetailSql, [...args, logId])).toEqual([
+        expect.objectContaining({ id: logId, data: expect.any(Object) }),
+      ]);
+      expect(
+        queryPostgres(profileLogDetailSql, [
+          from,
+          from,
+          'Europe/Kyiv',
+          2,
+          logId,
+        ]),
+      ).toBeNull();
+      const [acrossDays] = queryPostgres(profileDayLogsSql, [
+        from,
+        to,
+        'Europe/Kyiv',
+        4,
+        'true',
+        10,
+        0,
+      ]) as { rows: { id: string }[] }[];
+      expect(acrossDays.rows).toHaveLength(2);
+      expect(
+        queryPostgres(profileLogDetailSql, [
+          from,
+          from,
+          'Europe/Kyiv',
+          4,
+          acrossDays.rows[1].id,
+        ]),
+      ).toBeNull();
+    });
 
     it('uses the signal for each build and deduplicates across an upgrade on the same Kyiv day', async () => {
       const service = Object.create(UsersService.prototype) as UsersService;

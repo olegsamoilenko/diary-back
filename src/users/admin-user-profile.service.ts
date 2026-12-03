@@ -6,7 +6,22 @@ import {
 import { isEmail, isUUID } from 'class-validator';
 import { DataSource, EntityMetadata } from 'typeorm';
 import { User } from './entities/user.entity';
-import { positiveInteger } from './admin-user-statistics';
+import {
+  ADMIN_TIMEZONE,
+  positiveInteger,
+  registrationRange,
+} from './admin-user-statistics';
+import { LOG_RETENTION_DAYS } from '../logs/log-retention';
+import { sanitizeExternalDiagnostic } from '../logs/sanitizeDiagnostic';
+import {
+  eventStatsSql,
+  eventRankingSql,
+  profileActivitySql,
+  profileDayLogsSql,
+  profileLogDetailSql,
+  type ProfileActivityDay,
+  type ProfileLogRow,
+} from './admin-profile-activity';
 import { UsersService } from './users.service';
 
 const datasets = [
@@ -183,21 +198,117 @@ export class AdminUserProfileService {
     };
   }
 
-  async records(id: number, key: string, rawPage?: string) {
+  private async requireProfile(id: number) {
     if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
       throw new BadRequestException('Вкажіть коректний ID користувача.');
-    }
-    const dataset = datasets.find(([name]) => name === key);
-    if (!dataset) throw new NotFoundException('Розділ даних не знайдено.');
-    const page = positiveInteger(rawPage, 1);
-    if (!Number.isSafeInteger((page - 1) * pageSize)) {
-      throw new BadRequestException('Сторінка завелика.');
     }
     const user = await this.dataSource.getRepository(User).findOne({
       where: { id },
       select: { id: true, uuid: true },
     });
     if (!user) throw new NotFoundException('Користувача не знайдено.');
+    return user;
+  }
+
+  async eventStats(from: string, to: string) {
+    registrationRange(from, to);
+    const rows = await this.dataSource.query<
+      { name: string; count: number; users: number }[]
+    >(eventStatsSql, [from, to, ADMIN_TIMEZONE]);
+    return { rows, logRetentionDays: LOG_RETENTION_DAYS };
+  }
+
+  async eventRanking(
+    from: string,
+    to: string,
+    event?: string,
+    rawPage?: string,
+  ) {
+    registrationRange(from, to);
+    const page = positiveInteger(rawPage, 1);
+    const limit = 50;
+    const offset = (page - 1) * limit;
+    if (!Number.isSafeInteger(offset))
+      throw new BadRequestException('Сторінка завелика.');
+    const [result] = await this.dataSource.query<
+      { total: number; rows: { id: number; count: number; days: number }[] }[]
+    >(eventRankingSql, [
+      from,
+      to,
+      ADMIN_TIMEZONE,
+      event ?? null,
+      limit,
+      offset,
+    ]);
+    return { ...result, pageCount: Math.ceil(result.total / limit) };
+  }
+
+  async activity(id: number, from: string, to: string) {
+    registrationRange(from, to);
+    await this.requireProfile(id);
+    const days = await this.dataSource.query<ProfileActivityDay[]>(
+      profileActivitySql,
+      [from, to, ADMIN_TIMEZONE, id],
+    );
+    return { days, logRetentionDays: LOG_RETENTION_DAYS };
+  }
+
+  async activityLogs(
+    id: number,
+    date: string,
+    mode: string,
+    rawPage?: string,
+    rawLimit?: string,
+  ) {
+    registrationRange(date, date);
+    if (mode !== 'all' && mode !== 'main')
+      throw new BadRequestException('Невідомий фільтр логів.');
+    const page = positiveInteger(rawPage, 1);
+    const limit = Math.min(positiveInteger(rawLimit, pageSize), pageSize);
+    const offset = (page - 1) * limit;
+    if (!Number.isSafeInteger(offset))
+      throw new BadRequestException('Сторінка завелика.');
+    await this.requireProfile(id);
+    const [{ total, rows }] = await this.dataSource.query<
+      { total: number; rows: ProfileLogRow[] }[]
+    >(profileDayLogsSql, [
+      date,
+      date,
+      ADMIN_TIMEZONE,
+      id,
+      mode === 'all',
+      limit,
+      offset,
+    ]);
+    const pageCount = Math.ceil(total / limit);
+    return { rows, total, page, limit, pageCount, hasNext: page < pageCount };
+  }
+
+  async activityLogDetail(id: number, date: string, logId: string) {
+    registrationRange(date, date);
+    const [log] = await this.dataSource.query<Record<string, unknown>[]>(
+      profileLogDetailSql,
+      [date, date, ADMIN_TIMEZONE, id, logId],
+    );
+    if (!log) throw new NotFoundException('Лог не знайдено.');
+    // JSON timestamps have the same representation as on the list endpoint.
+    return sanitizeProfileData(
+      sanitizeExternalDiagnostic({
+        ...log,
+        ts: (log.ts as Date).toISOString(),
+        createdAt: (log.createdAt as Date).toISOString(),
+      }),
+    );
+  }
+
+  async records(id: number, key: string, rawPage?: string) {
+    const dataset = datasets.find(([name]) => name === key);
+    if (!dataset) throw new NotFoundException('Розділ даних не знайдено.');
+    const page = positiveInteger(rawPage, 1);
+    if (!Number.isSafeInteger((page - 1) * pageSize)) {
+      throw new BadRequestException('Сторінка завелика.');
+    }
+    const user = await this.requireProfile(id);
 
     const metadata = this.dataSource.getMetadata(dataset[0]);
     const userMetadata = this.dataSource.getMetadata(User);

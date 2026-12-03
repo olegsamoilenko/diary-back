@@ -23,6 +23,49 @@ describe('page visits in the normal log batch', () => {
       expect(shouldSendEvent(name, 'info')).toBe(false);
     }
     expect(shouldSendEvent(visit.name, 'info')).toBe(true);
+    expect(shouldSendEvent('page_open_settings_plans', 'info')).toBe(true);
+    expect(shouldSendEvent('page_open_unknown', 'warn')).toBe(false);
+  });
+  it('inserts separate openings, ignores transport replay and keeps the earliest time', async () => {
+    let first: string | null = null;
+    const ids = new Set<string>();
+    const manager = {
+      query: jest.fn(async (sql: string, params: unknown[]) => {
+        if (sql.startsWith('SELECT')) return [{ first }];
+        first = String(params[2]);
+        return [];
+      }),
+      existsBy: jest.fn(async (_entity: unknown, row: { requestId: string }) =>
+        ids.has(row.requestId),
+      ),
+      insert: jest.fn(async (_entity: unknown, row: { requestId: string }) =>
+        ids.add(row.requestId),
+      ),
+    };
+    const transaction = (run: (m: typeof manager) => Promise<unknown>) =>
+      run(manager);
+    const service = new LogsService(
+      { manager: { transaction } } as never,
+      {} as never,
+    );
+    const a = {
+      ...visit,
+      name: 'page_open_settings_plans',
+      requestId: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1',
+    };
+    const b = {
+      ...a,
+      requestId: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa2',
+      ts: a.ts - 1,
+    };
+    const later = { ...a, requestId: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa3' };
+    const res = await service.ingestBatch(
+      { events: [a, b, a, later, { ...a, requestId: undefined }] },
+      { requestId: b.requestId },
+    );
+    expect(res.inserted).toBe(3);
+    expect(first).toBe(new Date(b.ts).toISOString());
+    expect(ids.size).toBe(3);
   });
   it.each([
     { first: null, inserted: 1, updated: 0 },

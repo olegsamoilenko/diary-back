@@ -81,6 +81,9 @@ import {
   publicAdminData,
   registrationRange,
   RegistrationRange,
+  lastJourneyEventsSql,
+  type JourneyProgress,
+  type JourneyLog,
 } from './admin-user-statistics';
 import {
   groupReturningUserActions,
@@ -1062,13 +1065,30 @@ export class UsersService {
     const safeLimit = positiveInteger(limit, 200);
     if (!Number.isSafeInteger(safePage * safeLimit))
       throw new BadRequestException('Завеликий номер сторінки.');
-    return this.getUsersWithStats({
+    const result = await this.getUsersWithStats({
       registrationRange: registrationRange(from, to),
       page: safePage,
       limit: safeLimit,
       sortBy: 'createdAt',
       compact: true,
     });
+    if (!result.users.length) return result;
+    const latest = await this.usersRepository.query<
+      (JourneyLog & { id: number; flow: keyof JourneyProgress })[]
+    >(lastJourneyEventsSql, [result.users.map((user) => user.id)]);
+    const byUser = new Map<number, JourneyProgress>();
+    for (const { id, flow, ...event } of latest) {
+      const progress = byUser.get(id) ?? {};
+      progress[flow] = event;
+      byUser.set(id, progress);
+    }
+    return {
+      ...result,
+      users: result.users.map((user) => ({
+        ...user,
+        journeyProgress: byUser.get(user.id) ?? {},
+      })),
+    };
   }
 
   async getAdminUserDetails(id: string) {

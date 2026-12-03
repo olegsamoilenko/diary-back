@@ -16,6 +16,7 @@ import timezone from 'dayjs/plugin/timezone';
 import { ServerHttpLog } from './entities/server-http-logs.entity';
 import { ServerHttpFailDto } from './dto/http-fail.dto';
 import { pageFromEventName, type VisitPage } from './visitPages';
+import { logUserMatch } from './log-user-match';
 
 dayjs.extend(isoWeek);
 dayjs.extend(utc);
@@ -98,7 +99,7 @@ export class LogsService {
     private readonly serverHttpRepo: Repository<ServerHttpLog>,
   ) {}
 
-  private async recordFirstPageVisit(
+  private async recordPageVisit(
     manager: EntityManager,
     row: Omit<Log, 'id' | 'createdAt'>,
     page: VisitPage,
@@ -111,22 +112,34 @@ export class LogsService {
       row.source !== 'frontend'
     )
       return 0;
+    const repeatedVisitsSupported = row.name.startsWith('page_open_');
+    if (repeatedVisitsSupported && !row.requestId) return 0;
     const ts = new Date(Math.min(row.ts.getTime(), Date.now()));
-    // The account lock also deduplicates concurrent uploads from different devices.
+    // Serialize retries and first-visit updates for the same account.
     const [previous] = await manager.query<{ first: string | null }[]>(
       'SELECT "firstPageVisits" ->> $3::text AS first FROM users WHERE id = $1 AND uuid = $2 FOR UPDATE',
       [row.userId, row.userUuid, page],
     );
-    if (
-      !previous ||
-      (previous.first && Date.parse(previous.first) <= ts.getTime())
-    )
-      return 0;
-    await manager.query(
-      'UPDATE users SET "firstPageVisits" = "firstPageVisits" || jsonb_build_object($2::text, $3::text) WHERE id = $1',
-      [row.userId, page, ts.toISOString()],
-    );
-    if (previous.first) {
+    if (!previous) return 0;
+    const earlier =
+      !previous.first || ts.getTime() < Date.parse(previous.first);
+    if (repeatedVisitsSupported) {
+      if (
+        await manager.existsBy(Log, {
+          userId: row.userId,
+          requestId: row.requestId!,
+          name: row.name,
+        })
+      )
+        return 0;
+    } else if (!earlier) return 0;
+    if (earlier) {
+      await manager.query(
+        'UPDATE users SET "firstPageVisits" = "firstPageVisits" || jsonb_build_object($2::text, $3::text) WHERE id = $1',
+        [row.userId, page, ts.toISOString()],
+      );
+    }
+    if (!repeatedVisitsSupported && previous.first) {
       await manager.update(Log, { userId: row.userId, name: row.name }, { ts });
       return 0;
     }
@@ -162,7 +175,9 @@ export class LogsService {
       const requestId =
         e.requestId && isUuid(e.requestId)
           ? e.requestId
-          : (meta.requestId ?? null);
+          : e.name.startsWith('page_open_')
+            ? null
+            : (meta.requestId ?? null);
 
       return {
         ts,
@@ -196,8 +211,7 @@ export class LogsService {
           (a, b) => (a.userId ?? 0) - (b.userId ?? 0),
         )) {
           const page = pageFromEventName(row.name);
-          if (page)
-            inserted += await this.recordFirstPageVisit(manager, row, page);
+          if (page) inserted += await this.recordPageVisit(manager, row, page);
         }
         return { inserted, pageVisitsHandled: true };
       });
@@ -221,8 +235,10 @@ export class LogsService {
     searchTerm?: string,
     page = 1,
     limit = 50,
+    profile?: { id: number; event?: string },
   ): Promise<{
     logs: Log[];
+    eventCounts?: { name: string; count: number }[];
     total: number;
     page: number;
     pageCount: number;
@@ -263,6 +279,23 @@ export class LogsService {
       }
     }
 
+    let eventCounts: { name: string; count: number }[] | undefined;
+    if (profile) {
+      qb.innerJoin('users', 'u', `u.id = :profileId AND ${logUserMatch}`, {
+        profileId: profile.id,
+      });
+      qb.andWhere('l.ts <= CURRENT_TIMESTAMP');
+      eventCounts = await qb
+        .clone()
+        .select('l.name', 'name')
+        .addSelect('COUNT(*)::int', 'count')
+        .groupBy('l.name')
+        .orderBy('count', 'DESC')
+        .addOrderBy('l.name', 'ASC')
+        .getRawMany();
+      if (profile.event !== undefined)
+        qb.andWhere('l.name = :event', { event: profile.event });
+    }
     if (
       level === LogsLevel.INFO ||
       level === LogsLevel.WARN ||
@@ -302,6 +335,7 @@ export class LogsService {
 
     return {
       logs,
+      ...(eventCounts && { eventCounts }),
       total,
       page: safePage,
       pageCount: Math.max(1, Math.ceil(total / safeLimit)),

@@ -58,9 +58,11 @@ export function firstPageEventName(page: VisitPage): string {
   return 'page_first_open_' + page.replace(/-/g, '_');
 }
 
-const pagesByEvent = new Map(
-  VISIT_PAGES.map((page) => [firstPageEventName(page), page]),
-);
+const pagesByEvent = new Map<string, VisitPage>();
+for (const page of VISIT_PAGES) {
+  pagesByEvent.set(firstPageEventName(page), page);
+  pagesByEvent.set('page_open_' + page.replace(/-/g, '_'), page);
+}
 
 export function pageFromEventName(name: string): VisitPage | undefined {
   return pagesByEvent.get(name);

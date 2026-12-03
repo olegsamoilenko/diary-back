@@ -1,5 +1,8 @@
 import { pageFromEventName } from './visitPages';
 
+const appTourEvent =
+  /^app_tour_(?:(?:invitation|create_button|today_overview|today_feed_settings|today_date_picker|entries_tag_filter|calendar_view_mode|calendar_date_grid|calendar_settings|tabs_settings|planner_goal_option|planner_task_option|planner_habit_option|planner_linked_entries|metrics_charts|metrics_settings|conversations_overview|entry_analysis|community_overview|community_welcome|media_overview|settings_theme|settings_font|settings_time_format|settings_help|settings_support)_viewed|started|skipped|completed|ended)$/;
+
 /** Keep aligned with diary-back/src/logs/event-policy.ts for released clients. */
 export function diagnosticLevel(
   name: string,
@@ -48,8 +51,10 @@ export function shouldSendEvent(
   level: string,
   data?: unknown,
 ): boolean {
-  if (name.startsWith('page_first_open_'))
+  if (name.startsWith('page_open_') || name.startsWith('page_first_open_'))
     return level === 'info' && !!pageFromEventName(name);
+  if (name.startsWith('app_tour_'))
+    return level === 'info' && appTourEvent.test(name);
   // Released clients reported normal sheet animation timers as timeouts.
   if (/^(?:vfe|add)_sheet_close_TIMEOUT_(?:START|END)$/.test(name))
     return false;

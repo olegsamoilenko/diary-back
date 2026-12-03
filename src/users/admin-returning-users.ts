@@ -21,7 +21,12 @@ export function validateReturningUsersRange(from: string, to: string) {
 }
 
 // Both the chart and the drill-down use the same per-build visit attribution.
-export const returningUserOpens = `opens AS (
+export function userOpensCte(scope: 'returning' | 'profile') {
+  const restriction =
+    scope === 'profile'
+      ? 'u.id = $4'
+      : `((u."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE $3)::date < (l.ts AT TIME ZONE $3)::date`;
+  return `opens AS (
   SELECT (l.ts AT TIME ZONE $3)::date AS day, u.id, l.name, l.ts AS opened_at,
          NULLIF(l."sessionId", '') AS session_id
   FROM logs l
@@ -40,9 +45,10 @@ export const returningUserOpens = `opens AS (
     AND l.ts >= ($1::date::timestamp AT TIME ZONE $3)
     AND l.ts < (($2::date + 1)::timestamp AT TIME ZONE $3)
     AND l.ts <= CURRENT_TIMESTAMP
-    AND ((u."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE $3)::date
-        < (l.ts AT TIME ZONE $3)::date
+    AND ${restriction}
 )`;
+}
+export const returningUserOpens = userOpensCte('returning');
 
 const diaryActions = [
   ['entries_stats', 'user_id', 'entries'],
@@ -100,11 +106,8 @@ export function groupReturningUserActions(row: ReturningUserActivityRow) {
   return { ...activity, dayAnalysis, visits, actionsBeforeFirstVisit };
 }
 
-export function returningUsersForDaySql(sort: 'visit' | 'events') {
-  const order =
-    sort === 'events'
-      ? '"eventCount" DESC, "firstVisitAt" DESC, id DESC'
-      : '"firstVisitAt" DESC, id DESC';
+// visitors is the caller's set of account IDs, including accounts with actions but no opens.
+export function activityEventsCte() {
   const dayStart = '($1::date::timestamp AT TIME ZONE $3)';
   const dayEnd = '(($2::date + 1)::timestamp AT TIME ZONE $3)';
   const diarySelect = diaryActions
@@ -119,37 +122,46 @@ export function returningUsersForDaySql(sort: 'visit' | 'events') {
     )
     .join(' UNION ALL ');
   const plannerTypes = PLANNER_TYPES.map((type) => `'${type}'`).join(', ');
-  // 284 can emit multiple startup requests in one process session. Unidentified
-  // legacy opens provide only a single fallback signal when no session is known.
-  return `WITH ${returningUserOpens}, visit_events AS (
-      SELECT id, MIN(opened_at) AS opened_at
-      FROM opens
-      WHERE name = 'request_success' AND session_id IS NOT NULL
-      GROUP BY id, session_id
-      UNION ALL
-      SELECT o.id, MIN(o.opened_at)
-      FROM opens o
-      WHERE o.name = 'request_success' AND o.session_id IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM opens known
-          WHERE known.id = o.id AND known.name = 'request_success'
-            AND known.session_id IS NOT NULL
-        )
-      GROUP BY o.id
-      UNION ALL
-      SELECT DISTINCT id, opened_at FROM opens WHERE name = 'app_start'
-    ), visitors AS (
-      SELECT id, MIN(opened_at) AS "firstVisitAt", COUNT(*)::int AS "visitCount",
-             json_agg(opened_at ORDER BY opened_at) AS "visitTimes"
-      FROM visit_events GROUP BY id
-    ), action_events AS (
+  return `action_events AS (
       ${diarySelect}
       UNION ALL
       SELECT s.user_id AS id, s.type, s.created_at AS occurred_at, NULL::boolean
       FROM planner_creation_stats s JOIN visitors v ON v.id = s.user_id
       WHERE s.created_at >= ${dayStart} AND s.created_at < ${dayEnd}
         AND s.type IN (${plannerTypes})
-    ), action_counts AS (
+    )`;
+}
+
+// Match the single-day report when aggregating an entire period.
+export const visitEventsCte = `visit_events AS (
+      SELECT day, id, MIN(opened_at) AS opened_at
+      FROM opens
+      WHERE name = 'request_success' AND session_id IS NOT NULL
+      GROUP BY day, id, session_id
+      UNION ALL
+      SELECT o.day, o.id, MIN(o.opened_at)
+      FROM opens o
+      WHERE o.name = 'request_success' AND o.session_id IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM opens known
+          WHERE known.id = o.id AND known.day = o.day AND known.name = 'request_success'
+            AND known.session_id IS NOT NULL
+        )
+      GROUP BY o.day, o.id
+      UNION ALL
+      SELECT DISTINCT day, id, opened_at FROM opens WHERE name = 'app_start'
+    )`;
+
+export function returningUsersForDaySql(sort: 'visit' | 'events') {
+  const order =
+    sort === 'events'
+      ? '"eventCount" DESC, "firstVisitAt" DESC, id DESC'
+      : '"firstVisitAt" DESC, id DESC';
+  return `WITH ${returningUserOpens}, ${visitEventsCte}, visitors AS (
+      SELECT id, MIN(opened_at) AS "firstVisitAt", COUNT(*)::int AS "visitCount",
+             json_agg(opened_at ORDER BY opened_at) AS "visitTimes"
+      FROM visit_events GROUP BY id
+    ), ${activityEventsCte()}, action_counts AS (
       SELECT id, type, COUNT(*)::int AS n FROM action_events GROUP BY id, type
     ), action_totals AS (
       SELECT id, SUM(a.n)::int AS "eventCount", jsonb_object_agg(a.type, a.n) AS counts
