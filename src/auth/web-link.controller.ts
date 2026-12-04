@@ -11,6 +11,7 @@ import {
   HttpCode,
   Injectable,
   Post,
+  Req,
   ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
@@ -80,6 +81,13 @@ export class WebLinkAuthController {
     } catch {
       throw new UnauthorizedException();
     }
+  }
+
+  @Post('internal/web-link/mobile-session')
+  @UseGuards(WebLinkInternalGuard, AuthGuard('jwt'))
+  @HttpCode(200)
+  mobileSession(@Req() request: { user: { id: number } }) {
+    return { id: request.user.id };
   }
 
   @Post('auth/web-link/approve')

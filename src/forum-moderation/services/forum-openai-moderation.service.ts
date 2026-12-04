@@ -2,6 +2,7 @@
 
 import { Injectable } from '@nestjs/common';
 import OpenAI from 'openai';
+import { aiServiceConnection } from '../../ai/provider-connection';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'crypto';
 import { ForumModerationDecision } from '../enums/forum-moderation-decision.enum';
@@ -26,9 +27,11 @@ export class ForumOpenAiModerationService {
     private readonly config: ConfigService,
     private readonly moderationAiUsageService: ForumModerationAiUsageService,
   ) {
-    this.openai = new OpenAI({
-      apiKey: this.config.getOrThrow<string>('OPENAI_API_KEY'),
-    });
+    this.openai = new OpenAI(
+      aiServiceConnection('openai') ?? {
+        apiKey: this.config.getOrThrow<string>('OPENAI_API_KEY'),
+      },
+    );
   }
 
   async check(params: {

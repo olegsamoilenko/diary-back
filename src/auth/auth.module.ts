@@ -17,6 +17,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserSession } from './entities/user-session.entity';
 import { SessionsService } from './sessions.service';
 import { SessionsController } from './sessions.controller';
+import { TabletLinkController } from './tablet-link.controller';
 import {
   WebLinkAuthController,
   WebLinkInternalGuard,
@@ -63,6 +64,7 @@ import { AiModule } from 'src/ai/ai.module';
     AdminAuthController,
     SessionsController,
     WebLinkAuthController,
+    TabletLinkController,
   ],
   exports: [AuthService, AdminAuthService, SessionsService],
 })

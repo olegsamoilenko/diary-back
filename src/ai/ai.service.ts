@@ -144,6 +144,7 @@ import {
 } from './utils/structured-reflection-progress';
 import { estimateNonOpenAiTokens } from './utils/estimate-non-openai-tokens';
 import { getQwenClientOptions } from './utils/qwen-config';
+import { aiServiceConnection } from './provider-connection';
 import {
   getClaudeReasoningOptions,
   getOpenAiReasoningOptions,
@@ -594,10 +595,17 @@ export class AiService {
     private readonly imageGeneration?: ImageGenerationService,
   ) {
     this.openai = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
+      ...(aiServiceConnection('openai') ?? {
+        apiKey: process.env.OPENAI_API_KEY,
+      }),
       fetch: getAiDebugFetch(),
     });
-    this.anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const anthropic = aiServiceConnection('anthropic');
+    this.anthropic = new Anthropic(
+      anthropic
+        ? { ...anthropic, authToken: null }
+        : { apiKey: process.env.ANTHROPIC_API_KEY },
+    );
   }
 
   private getQwenClient(): OpenAI {
