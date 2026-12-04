@@ -1,0 +1,107 @@
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from '@jest/globals';
+import { JwtService } from '@nestjs/jwt';
+import { UnauthorizedException } from '@nestjs/common';
+import { Repository } from 'typeorm';
+import { UserSession } from './entities/user-session.entity';
+import { UsersService } from '../users/users.service';
+import { SessionsService } from './sessions.service';
+import { userAccessClaims } from './user-access-claims';
+import { WebLinkAuthController } from './web-link.controller';
+
+describe('web device authentication', () => {
+  const oldSecret = process.env.JWT_SECRET;
+  const oldKey = process.env.WEB_LINK_SERVICE_SECRET;
+  const secret = 'test-session-signing-key';
+  const user = {
+    id: 21,
+    uuid: 'anonymous-phone-user',
+    name: 'Guest',
+    password: null,
+  };
+  const id = '30f93da7-993a-4a89-a8e4-31c725534cc3';
+  const jwt = new JwtService({ secret });
+  const users = { findById: jest.fn<UsersService['findById']>() };
+  const devices = {
+    exist: jest.fn<Repository<UserSession>['exist']>(),
+    delete: jest.fn(),
+  };
+  const sessions = { issueTokens: jest.fn() };
+  const api = new WebLinkAuthController(
+    jwt,
+    users as unknown as UsersService,
+    sessions as unknown as SessionsService,
+    devices as unknown as Repository<UserSession>,
+  );
+  beforeEach(() => {
+    jest.resetAllMocks();
+    process.env.JWT_SECRET = secret;
+    process.env.WEB_LINK_SERVICE_SECRET =
+      'test-web-link-service-secret-0000001';
+    users.findById.mockResolvedValue(
+      user as Awaited<ReturnType<UsersService['findById']>>,
+    );
+    devices.exist.mockResolvedValue(true);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  afterAll(() => {
+    if (oldSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = oldSecret;
+    if (oldKey === undefined) delete process.env.WEB_LINK_SERVICE_SECRET;
+    else process.env.WEB_LINK_SERVICE_SECRET = oldKey;
+  });
+  it('issues a separate web device for the same guest and revokes exactly that device', async () => {
+    const phone = jwt.sign(userAccessClaims(user, secret));
+    const peer = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ approved: true }));
+    await api.approve('Bearer ' + phone, { id });
+    const requestBody = peer.mock.calls[0][1]?.body;
+    if (typeof requestBody !== 'string')
+      throw new Error('Expected a JSON request');
+    const sent = JSON.parse(requestBody) as {
+      id: string;
+      grant: string;
+    };
+    await expect(api.exchange({ ...sent, id: 'different' })).rejects.toThrow(
+      UnauthorizedException,
+    );
+    const { token, profile } = await api.exchange(sent);
+    const deviceId = jwt.decode<{ deviceId: string }>(token).deviceId;
+    expect(token).not.toBe(phone);
+    expect(jwt.decode(token)).not.toHaveProperty('id');
+    expect(profile).toEqual({ id: user.id, name: user.name });
+    expect(sessions.issueTokens).toHaveBeenCalledWith(
+      user,
+      deviceId,
+      null,
+      'Nemory Web',
+    );
+    await expect(api.session({ token })).resolves.toEqual(profile);
+    await expect(api.session({ token: phone })).rejects.toThrow(
+      UnauthorizedException,
+    );
+    await expect(api.session({ token: sent.grant })).rejects.toThrow(
+      UnauthorizedException,
+    );
+    await api.logout({ token });
+    expect(devices.delete).toHaveBeenCalledWith({ userId: user.id, deviceId });
+    devices.exist.mockResolvedValueOnce(false);
+    await expect(api.session({ token })).rejects.toThrow(UnauthorizedException);
+    users.findById.mockResolvedValue({
+      ...user,
+      password: 'new-credential',
+    } as Awaited<ReturnType<UsersService['findById']>>);
+    await expect(api.exchange(sent)).rejects.toThrow(UnauthorizedException);
+    await expect(api.session({ token })).rejects.toThrow(UnauthorizedException);
+  });
+});

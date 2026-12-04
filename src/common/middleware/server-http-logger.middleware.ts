@@ -133,7 +133,13 @@ export class ServerHttpLoggerMiddleware implements NestMiddleware {
               errorCode: err?.errorCode ?? undefined,
             },
           },
-          { entry: req.body as unknown },
+          {
+            entry:
+              path.startsWith('/internal/web-link/') ||
+              path === '/auth/web-link/approve'
+                ? undefined
+                : (req.body as unknown),
+          },
         )
         .catch(() => {
           // Keep telemetry persistence independent of the HTTP response.

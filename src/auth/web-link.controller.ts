@@ -1,0 +1,176 @@
+import {
+  BadRequestException,
+  Body,
+  CanActivate,
+  ConflictException,
+  Controller,
+  ExecutionContext,
+  ForbiddenException,
+  GoneException,
+  Headers,
+  HttpCode,
+  Injectable,
+  Post,
+  ServiceUnavailableException,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { AuthGuard } from '@nestjs/passport';
+import { InjectRepository } from '@nestjs/typeorm';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
+import { Repository } from 'typeorm';
+import { UsersService } from '../users/users.service';
+import { SessionsService } from './sessions.service';
+import { UserSession } from './entities/user-session.entity';
+import {
+  UserAccessClaims,
+  assertCurrentUserAccess,
+  userAccessClaims,
+} from './user-access-claims';
+
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const grantAudience = 'nemory-web-approval';
+const sessionAudience = 'nemory-web-session';
+type Approval = { subject: UserAccessClaims; requestId: string };
+type WebSession = { subject: UserAccessClaims; deviceId: string };
+
+function serviceKey() {
+  const key = process.env.WEB_LINK_SERVICE_SECRET;
+  if (!key || key.length < 32) throw new ServiceUnavailableException();
+  return key;
+}
+@Injectable()
+export class WebLinkInternalGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const req = context
+      .switchToHttp()
+      .getRequest<{ headers: Record<string, string | undefined> }>();
+    const hash = (value: string) => createHash('sha256').update(value).digest();
+    if (
+      !timingSafeEqual(
+        hash(serviceKey()),
+        hash(req.headers['x-web-link-key'] ?? ''),
+      )
+    )
+      throw new ForbiddenException();
+    return true;
+  }
+}
+
+@Controller()
+export class WebLinkAuthController {
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly users: UsersService,
+    private readonly sessions: SessionsService,
+    @InjectRepository(UserSession)
+    private readonly devices: Repository<UserSession>,
+  ) {}
+
+  private async verify<T extends object>(token: unknown, audience: string) {
+    if (typeof token !== 'string' || token.length > 4096)
+      throw new UnauthorizedException();
+    try {
+      return await this.jwt.verifyAsync<T>(token, {
+        audience,
+        algorithms: ['HS256'],
+      });
+    } catch {
+      throw new UnauthorizedException();
+    }
+  }
+
+  @Post('auth/web-link/approve')
+  @UseGuards(AuthGuard('jwt'))
+  @HttpCode(200)
+  async approve(
+    @Headers('authorization') authorization: string,
+    @Body() body: { id?: string },
+  ) {
+    const id = body?.id;
+    if (typeof id !== 'string' || !uuid.test(id))
+      throw new BadRequestException();
+    const key = serviceKey();
+    // Passport verified this exact bearer. Preserve its credential generation during approval.
+    const claims = this.jwt.decode<UserAccessClaims>(
+      authorization.replace(/^Bearer\s+/i, ''),
+    );
+    const user = await this.users.findById(claims.id);
+    const secret = process.env.JWT_SECRET ?? '';
+    assertCurrentUserAccess(claims, user, secret);
+    const grant = await this.jwt.signAsync(
+      { subject: userAccessClaims(user, secret), requestId: id },
+      { algorithm: 'HS256', audience: grantAudience, expiresIn: 120 },
+    );
+    let result: Response;
+    try {
+      result = await fetch('http://127.0.0.1:3003/internal/web-link/approve', {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000),
+        headers: { 'content-type': 'application/json', 'x-web-link-key': key },
+        body: JSON.stringify({ id, grant }),
+      });
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+    if (result.status === 410) throw new GoneException();
+    if (result.status === 409) throw new ConflictException();
+    if (!result.ok) throw new ServiceUnavailableException();
+    return { approved: true };
+  }
+
+  @Post('internal/web-link/exchange')
+  @UseGuards(WebLinkInternalGuard)
+  @HttpCode(200)
+  async exchange(@Body() body: { id?: string; grant?: string }) {
+    const approval = await this.verify<Approval>(body?.grant, grantAudience);
+    if (approval.requestId !== body.id) throw new UnauthorizedException();
+    const user = await this.users.findById(approval.subject.id);
+    assertCurrentUserAccess(
+      approval.subject,
+      user,
+      process.env.JWT_SECRET ?? '',
+    );
+    // The mobile session stays on its device. The existing session registry owns revocation.
+    const deviceId = 'web-' + randomUUID();
+    await this.sessions.issueTokens(user, deviceId, null, 'Nemory Web');
+    const token = await this.jwt.signAsync(
+      { subject: approval.subject, deviceId },
+      { algorithm: 'HS256', audience: sessionAudience, expiresIn: '30d' },
+    );
+    return { token, profile: { id: user.id, name: user.name } };
+  }
+
+  private async resolve(token: unknown) {
+    const session = await this.verify<WebSession>(token, sessionAudience);
+    const user = await this.users.findById(session.subject.id);
+    assertCurrentUserAccess(
+      session.subject,
+      user,
+      process.env.JWT_SECRET ?? '',
+    );
+    const where = { userId: user.id, deviceId: session.deviceId };
+    if (!(await this.devices.exist({ where })))
+      throw new UnauthorizedException();
+    return { where, profile: { id: user.id, name: user.name } };
+  }
+
+  @Post('internal/web-link/session')
+  @UseGuards(WebLinkInternalGuard)
+  @HttpCode(200)
+  async session(@Body() body: { token?: string }) {
+    return (await this.resolve(body?.token)).profile;
+  }
+
+  @Post('internal/web-link/logout')
+  @UseGuards(WebLinkInternalGuard)
+  @HttpCode(200)
+  async logout(@Body() body: { token?: string }) {
+    const { where } = await this.resolve(body?.token);
+    await this.devices.delete(where);
+    return { disconnected: true };
+  }
+}
