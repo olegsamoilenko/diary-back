@@ -83,7 +83,7 @@ describe('source capsule evidence', () => {
       },
     });
     const call = service.runMemoryCapsuleExtraction.mock.calls[0];
-    expect(call[6].modelOverride).toBe(AiModel.GPT_5_6_LUNA);
+    expect(call[6].modelOverride).toBe(AiModel.GPT_6_LUNA);
     expect(call[1]).toContain('SOURCE TIMESTAMP: 2026-09-07T12:00:00Z');
     expect(call[1]).toContain('Completing one checklist item');
     expect(call[1]).not.toContain('600 characters');

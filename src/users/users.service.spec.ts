@@ -1040,7 +1040,10 @@ describe('UsersService subscription sync flow', () => {
       diaryTabEnabled: true,
       diaryTabVariant: DiaryTabVariant.CALENDAR_ONLY,
     });
-    expect(usersSettingsRepository.save).toHaveBeenCalledWith(result);
+    expect(usersSettingsRepository.save).toHaveBeenCalledWith({
+      id: 10,
+      diaryTabEnabled: true,
+    });
   });
 
   it('updates calendar marker visibility settings independently', async () => {
@@ -1075,7 +1078,12 @@ describe('UsersService subscription sync flow', () => {
       calendarEventIconsFutureRange: CalendarIconFutureRange.ALL,
       calendarGoalIconsFutureRange: CalendarIconFutureRange.DAYS_7,
     });
-    expect(usersSettingsRepository.save).toHaveBeenCalledWith(result);
+    expect(usersSettingsRepository.save).toHaveBeenCalledWith({
+      id: 10,
+      calendarShowEventIcons: false,
+      calendarShowGoalIconsPast: false,
+      calendarGoalIconsFutureRange: CalendarIconFutureRange.DAYS_7,
+    });
   });
 
   it('keeps GPT-5.2 settings unchanged for older app versions', async () => {

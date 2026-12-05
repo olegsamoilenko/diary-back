@@ -12,9 +12,12 @@ import { expectLoggedError } from '../../test/expect-logged';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { GeoAccessService } from '../common/geo-access/geo-access.service';
+import { User } from './entities/user.entity';
+import { UserSettings } from './entities/user-settings.entity';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { Font, Theme, DateFormat } from './types';
@@ -70,22 +73,29 @@ describe('Settings update ownership', () => {
     const previousSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = secret;
     try {
-      service = Object.assign(
-        Object.create(UsersService.prototype) as UsersService,
-        {
-          usersSettingsRepository: { findOne, save, update },
-          findById: async (id: number) => (id === owner.id ? owner : null),
-        },
-      );
       const module = await Test.createTestingModule({
         imports: [PassportModule.register({})],
         controllers: [UsersController],
         providers: [
           JwtStrategy,
-          { provide: UsersService, useValue: service },
+          UsersService,
+          {
+            provide: getRepositoryToken(UserSettings),
+            useValue: { findOne, save, update },
+          },
+          {
+            provide: getRepositoryToken(User),
+            useValue: {
+              findOne: async ({ where }: { where: { id: number } }) =>
+                where.id === owner.id ? owner : null,
+            },
+          },
           { provide: GeoAccessService, useValue: {} },
         ],
-      }).compile();
+      })
+        .useMocker(() => ({}))
+        .compile();
+      service = module.get(UsersService);
       app = module.createNestApplication();
       app.useGlobalPipes(
         new ValidationPipe({
@@ -160,8 +170,9 @@ describe('Settings update ownership', () => {
       });
       expect(save).toHaveBeenCalledTimes(1);
       expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 1111, user: { id: owner.id } }),
+        expect.objectContaining({ id: 1111, lang: 'en' }),
       );
+      expect(save.mock.calls[0][0]).not.toHaveProperty('user');
       expect(rows.get(2222)).toEqual(foreignBefore);
       expect(rows.size).toBe(2);
     },
