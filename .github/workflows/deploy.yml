@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: diary-back/package.json
           cache: npm
           cache-dependency-path: diary-back/package-lock.json
       - run: npm ci
