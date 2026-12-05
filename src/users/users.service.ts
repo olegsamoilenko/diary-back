@@ -1,4 +1,5 @@
 import { validateCheckinSettings } from './types/checkin-settings';
+import { parseFeedDisplay } from './types/feed-display';
 import { assertPurchaseToken } from '../common/utils/assert-purchase-token';
 import { validateThemeSelection } from './types/theme-selection';
 import { pickEditableUserSettings } from './types/editable-user-settings';
@@ -1637,11 +1638,43 @@ export class UsersService {
 
   async updateUserSettings(
     userId: number,
-    patch: Partial<UserSettings> & { initializeThemeSelection?: boolean },
+    patch: Partial<UserSettings> & {
+      initializeThemeSelection?: boolean;
+      feedDisplay?: unknown;
+    },
   ): Promise<UserSettings | null> {
-    const saved = await this.persistUserSettings(userId, patch);
+    const saved =
+      patch && Object.hasOwn(patch, 'feedDisplay')
+        ? await this.updateFeedDisplay(userId, patch)
+        : await this.persistUserSettings(userId, patch);
     if (saved) this.settingsChanges.next(userId);
     return saved;
+  }
+
+  private async updateFeedDisplay(
+    userId: number,
+    patch: { feedDisplay?: unknown },
+  ) {
+    if (Object.keys(patch).length !== 1)
+      throw new BadRequestException('Send feed display changes separately');
+    const { section, initial, changes } = parseFeedDisplay(patch.feedDisplay);
+    // Initialize from this device only once. Merge each subsequent toggle
+    // against the current row, including when another device writes concurrently.
+    const query = this.usersSettingsRepository
+      .createQueryBuilder()
+      .update(UserSettings)
+      .set({
+        [section]: () =>
+          `COALESCE("${section}", CAST(:initial AS jsonb)) || CAST(:changes AS jsonb)`,
+      })
+      .where('"userId" = :userId', { userId })
+      .setParameters({
+        initial: JSON.stringify(initial),
+        changes: JSON.stringify(changes),
+      });
+    if (!Object.keys(changes).length) query.andWhere(`"${section}" IS NULL`);
+    await query.execute();
+    return this.getUserSettings(userId);
   }
 
   private async persistUserSettings(

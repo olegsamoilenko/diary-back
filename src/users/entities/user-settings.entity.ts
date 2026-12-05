@@ -53,6 +53,12 @@ export class UserSettings {
   @Column({ type: 'varchar', length: 255, default: Font.MANROPE })
   font: Font;
 
+  @Column({ type: 'jsonb', nullable: true })
+  todayCards?: Record<string, boolean> | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  calendarCards?: Record<string, boolean> | null;
+
   @Column({ type: 'varchar', length: 255, default: TimeFormat['12_H'] })
   timeFormat: TimeFormat;
 

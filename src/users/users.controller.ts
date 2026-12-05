@@ -301,6 +301,7 @@ export class UsersController {
     @Body()
     updateUserSettingsDto: Partial<UserSettings> & {
       initializeThemeSelection?: boolean;
+      feedDisplay?: unknown;
     },
   ) {
     return await this.usersService.updateUserSettings(

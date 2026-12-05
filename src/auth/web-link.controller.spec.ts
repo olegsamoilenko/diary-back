@@ -79,6 +79,14 @@ describe('web device authentication', () => {
     expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, {
       timeFormat: '12h',
     });
+    const feedDisplay = {
+      section: 'calendarCards',
+      changes: { collapseWeekOnScroll: false },
+    };
+    await api.settings({ token, patch: { feedDisplay } });
+    expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, {
+      feedDisplay,
+    });
   });
   afterAll(() => {
     if (oldSecret === undefined) delete process.env.JWT_SECRET;

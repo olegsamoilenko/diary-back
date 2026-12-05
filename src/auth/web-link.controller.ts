@@ -197,7 +197,7 @@ export class WebLinkAuthController {
         Array.isArray(patch) ||
         !Object.keys(patch).length ||
         Object.keys(patch).some(
-          (k) => !['themeSelection', 'timeFormat'].includes(k),
+          (k) => !['themeSelection', 'timeFormat', 'feedDisplay'].includes(k),
         )
       )
         throw new BadRequestException();
@@ -207,6 +207,7 @@ export class WebLinkAuthController {
       )
         throw new BadRequestException();
       await this.users.updateUserSettings(profile.id, {
+        ...('feedDisplay' in patch ? { feedDisplay: patch.feedDisplay } : {}),
         ...('timeFormat' in patch
           ? { timeFormat: patch.timeFormat as TimeFormat }
           : {}),
@@ -222,6 +223,8 @@ export class WebLinkAuthController {
       themeSelection: settings.themeSelection,
       theme: settings.theme,
       timeFormat: settings.timeFormat,
+      todayCards: settings.todayCards,
+      calendarCards: settings.calendarCards,
     };
   }
 
