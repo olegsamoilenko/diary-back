@@ -87,6 +87,17 @@ describe('web device authentication', () => {
     expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, {
       feedDisplay,
     });
+    const metricTracking = {
+      version: 1,
+      activeIds: ['energy'],
+      customMetrics: [],
+    };
+    await expect(
+      api.settings({ token, patch: { metricTracking } }),
+    ).rejects.toThrow();
+    const patch = { metricTracking, metricTrackingBase: null };
+    await api.settings({ token, patch });
+    expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, patch);
   });
   afterAll(() => {
     if (oldSecret === undefined) delete process.env.JWT_SECRET;

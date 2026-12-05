@@ -6,6 +6,7 @@ import { pickEditableUserSettings } from './types/editable-user-settings';
 import { getAdminUserOverview } from './admin-user-overview';
 import { getAdminUserGrowth } from './admin-user-growth';
 import { validateMetricTracking } from './types/metric-tracking';
+import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
@@ -1641,14 +1642,50 @@ export class UsersService {
     patch: Partial<UserSettings> & {
       initializeThemeSelection?: boolean;
       feedDisplay?: unknown;
+      metricTrackingBase?: UserSettings['metricTracking'];
     },
   ): Promise<UserSettings | null> {
     const saved =
       patch && Object.hasOwn(patch, 'feedDisplay')
         ? await this.updateFeedDisplay(userId, patch)
-        : await this.persistUserSettings(userId, patch);
+        : patch && Object.hasOwn(patch, 'metricTrackingBase')
+          ? await this.updateMetricCatalogue(userId, patch)
+          : await this.persistUserSettings(userId, patch);
     if (saved) this.settingsChanges.next(userId);
     return saved;
+  }
+
+  private async updateMetricCatalogue(
+    userId: number,
+    patch: Pick<Partial<UserSettings>, 'metricTracking'> & {
+      metricTrackingBase?: UserSettings['metricTracking'];
+    },
+  ) {
+    if (
+      !Object.hasOwn(patch, 'metricTracking') ||
+      Object.keys(patch).length !== 2
+    )
+      throw new BadRequestException('Send metric changes separately');
+    const settings = await this.getUserSettings(userId);
+    const previous = settings?.metricTracking ?? null;
+    if (!isDeepStrictEqual(previous, patch.metricTrackingBase))
+      throw new ConflictException('Metric settings have changed');
+    const metricTracking = validateMetricTracking(
+      patch.metricTracking,
+      previous,
+    );
+    const result = await this.usersSettingsRepository
+      .createQueryBuilder()
+      .update(UserSettings)
+      .set({ metricTracking })
+      .where('"userId" = :userId', { userId })
+      .andWhere('"metricTracking" IS NOT DISTINCT FROM CAST(:base AS jsonb)', {
+        base: previous === null ? null : JSON.stringify(previous),
+      })
+      .execute();
+    if (result.affected !== 1)
+      throw new ConflictException('Metric settings have changed');
+    return this.getUserSettings(userId);
   }
 
   private async updateFeedDisplay(

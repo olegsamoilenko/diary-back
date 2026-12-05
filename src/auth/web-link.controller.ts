@@ -23,6 +23,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { TimeFormat } from '../users/types';
+import type { MetricTracking } from '../users/types/metric-tracking';
 import { validateThemeSelection } from '../users/types/theme-selection';
 import { SessionsService } from './sessions.service';
 import { UserSession } from './entities/user-session.entity';
@@ -197,7 +198,14 @@ export class WebLinkAuthController {
         Array.isArray(patch) ||
         !Object.keys(patch).length ||
         Object.keys(patch).some(
-          (k) => !['themeSelection', 'timeFormat', 'feedDisplay'].includes(k),
+          (k) =>
+            ![
+              'themeSelection',
+              'timeFormat',
+              'feedDisplay',
+              'metricTracking',
+              'metricTrackingBase',
+            ].includes(k),
         )
       )
         throw new BadRequestException();
@@ -206,7 +214,23 @@ export class WebLinkAuthController {
         !Object.values(TimeFormat).includes(patch.timeFormat as TimeFormat)
       )
         throw new BadRequestException();
+      const changesMetrics =
+        'metricTracking' in patch || 'metricTrackingBase' in patch;
+      if (
+        changesMetrics &&
+        (!('metricTracking' in patch) ||
+          !('metricTrackingBase' in patch) ||
+          Object.keys(patch).length !== 2)
+      )
+        throw new BadRequestException();
       await this.users.updateUserSettings(profile.id, {
+        ...(changesMetrics
+          ? {
+              metricTracking: patch.metricTracking as MetricTracking,
+              metricTrackingBase:
+                patch.metricTrackingBase as MetricTracking | null,
+            }
+          : {}),
         ...('feedDisplay' in patch ? { feedDisplay: patch.feedDisplay } : {}),
         ...('timeFormat' in patch
           ? { timeFormat: patch.timeFormat as TimeFormat }
@@ -225,6 +249,7 @@ export class WebLinkAuthController {
       timeFormat: settings.timeFormat,
       todayCards: settings.todayCards,
       calendarCards: settings.calendarCards,
+      metricTracking: settings.metricTracking ?? null,
     };
   }
 

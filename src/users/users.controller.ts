@@ -302,6 +302,7 @@ export class UsersController {
     updateUserSettingsDto: Partial<UserSettings> & {
       initializeThemeSelection?: boolean;
       feedDisplay?: unknown;
+      metricTrackingBase?: UserSettings['metricTracking'];
     },
   ) {
     return await this.usersService.updateUserSettings(

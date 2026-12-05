@@ -26,6 +26,7 @@ describe('UsersService subscription sync flow', () => {
     update: jest.fn(),
   };
   const usersSettingsRepository = {
+    createQueryBuilder: jest.fn(),
     findOne: jest.fn(),
     create: jest.fn(),
     save: jest.fn(),
@@ -769,6 +770,43 @@ describe('UsersService subscription sync flow', () => {
     expect(usersRepository.create).not.toHaveBeenCalled();
     expect(plansService.subscribePlan).not.toHaveBeenCalled();
     expect(authService.loginByUUID).not.toHaveBeenCalled();
+  });
+
+  it('rejects both an outdated metric catalogue and a concurrent write after validation', async () => {
+    const metricTracking = {
+      version: 1 as const,
+      activeIds: ['energy'],
+      customMetrics: [],
+    };
+    jest
+      .spyOn(service, 'getUserSettings')
+      .mockResolvedValue(Object.assign(new UserSettings(), { metricTracking }));
+    const patch = { metricTracking, metricTrackingBase: null };
+    await expect(service.updateUserSettings(167, patch)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(usersSettingsRepository.createQueryBuilder).not.toHaveBeenCalled();
+    const query = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      execute: jest.fn(async () => ({ affected: 0 })),
+    };
+    usersSettingsRepository.createQueryBuilder.mockReturnValue(query);
+    await expect(
+      service.updateUserSettings(167, {
+        ...patch,
+        metricTrackingBase: metricTracking,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(query.where).toHaveBeenCalledWith('"userId" = :userId', {
+      userId: 167,
+    });
+    expect(query.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('IS NOT DISTINCT FROM'),
+      { base: JSON.stringify(metricTracking) },
+    );
   });
 
   it('normalizes an old AI model without writing a stale onboarding attribution', async () => {
