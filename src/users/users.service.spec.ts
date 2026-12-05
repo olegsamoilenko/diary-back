@@ -772,6 +772,71 @@ describe('UsersService subscription sync flow', () => {
     expect(authService.loginByUUID).not.toHaveBeenCalled();
   });
 
+  it('publishes check-in changes for the owner after a successful conditional write', async () => {
+    const config = { version: 1 as const, templates: [] };
+    const saved = Object.assign(new UserSettings(), {
+      checkinSettings: config,
+    });
+    jest
+      .spyOn(service, 'getUserSettings')
+      .mockResolvedValueOnce(
+        Object.assign(new UserSettings(), { checkinSettings: null }),
+      )
+      .mockResolvedValueOnce(saved);
+    const query = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      execute: jest.fn(async () => ({ affected: 1 })),
+    };
+    usersSettingsRepository.createQueryBuilder.mockReturnValue(query);
+    const publish = jest.fn();
+    const sub = service.settingsChanged.subscribe(publish);
+    try {
+      await expect(
+        service.updateUserSettings(167, {
+          checkinSettings: config,
+          checkinSettingsBase: null,
+        }),
+      ).resolves.toBe(saved);
+      expect(query.set).toHaveBeenCalledWith({ checkinSettings: config });
+      expect(query.where).toHaveBeenCalledWith('"userId" = :userId', {
+        userId: 167,
+      });
+      expect(query.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('"checkinSettings" IS NOT DISTINCT FROM'),
+        { base: null },
+      );
+      expect(publish).toHaveBeenCalledWith(167);
+      expect(publish).toHaveBeenCalledTimes(1);
+    } finally {
+      sub.unsubscribe();
+    }
+  });
+
+  it('rejects stale check-in templates before publishing a settings event', async () => {
+    const current = { version: 1 as const, templates: [] };
+    jest
+      .spyOn(service, 'getUserSettings')
+      .mockResolvedValue(
+        Object.assign(new UserSettings(), { checkinSettings: current }),
+      );
+    const published = jest.fn();
+    const subscription = service.settingsChanged.subscribe(published);
+    try {
+      await expect(
+        service.updateUserSettings(167, {
+          checkinSettings: current,
+          checkinSettingsBase: null,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(published).not.toHaveBeenCalled();
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
   it('rejects both an outdated metric catalogue and a concurrent write after validation', async () => {
     const metricTracking = {
       version: 1 as const,

@@ -98,6 +98,13 @@ describe('web device authentication', () => {
     const patch = { metricTracking, metricTrackingBase: null };
     await api.settings({ token, patch });
     expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, patch);
+    const checkinSettings = { version: 1, templates: [] };
+    await expect(
+      api.settings({ token, patch: { checkinSettings } }),
+    ).rejects.toThrow();
+    const checkins = { checkinSettings, checkinSettingsBase: null };
+    await api.settings({ token, patch: checkins });
+    expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, checkins);
   });
   afterAll(() => {
     if (oldSecret === undefined) delete process.env.JWT_SECRET;

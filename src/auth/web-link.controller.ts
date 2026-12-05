@@ -23,6 +23,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { TimeFormat } from '../users/types';
+import type { CheckinSettings } from '../users/types/checkin-settings';
 import type { MetricTracking } from '../users/types/metric-tracking';
 import { validateThemeSelection } from '../users/types/theme-selection';
 import { SessionsService } from './sessions.service';
@@ -205,6 +206,8 @@ export class WebLinkAuthController {
               'feedDisplay',
               'metricTracking',
               'metricTrackingBase',
+              'checkinSettings',
+              'checkinSettingsBase',
             ].includes(k),
         )
       )
@@ -223,7 +226,23 @@ export class WebLinkAuthController {
           Object.keys(patch).length !== 2)
       )
         throw new BadRequestException();
+      const changesCheckins =
+        'checkinSettings' in patch || 'checkinSettingsBase' in patch;
+      if (
+        changesCheckins &&
+        (!('checkinSettings' in patch) ||
+          !('checkinSettingsBase' in patch) ||
+          Object.keys(patch).length !== 2)
+      )
+        throw new BadRequestException();
       await this.users.updateUserSettings(profile.id, {
+        ...(changesCheckins
+          ? {
+              checkinSettings: patch.checkinSettings as CheckinSettings,
+              checkinSettingsBase:
+                patch.checkinSettingsBase as CheckinSettings | null,
+            }
+          : {}),
         ...(changesMetrics
           ? {
               metricTracking: patch.metricTracking as MetricTracking,
@@ -250,6 +269,7 @@ export class WebLinkAuthController {
       todayCards: settings.todayCards,
       calendarCards: settings.calendarCards,
       metricTracking: settings.metricTracking ?? null,
+      checkinSettings: settings.checkinSettings ?? null,
     };
   }
 

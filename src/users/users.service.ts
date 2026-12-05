@@ -1643,48 +1643,63 @@ export class UsersService {
       initializeThemeSelection?: boolean;
       feedDisplay?: unknown;
       metricTrackingBase?: UserSettings['metricTracking'];
+      checkinSettingsBase?: UserSettings['checkinSettings'];
     },
   ): Promise<UserSettings | null> {
-    const saved =
-      patch && Object.hasOwn(patch, 'feedDisplay')
-        ? await this.updateFeedDisplay(userId, patch)
-        : patch && Object.hasOwn(patch, 'metricTrackingBase')
-          ? await this.updateMetricCatalogue(userId, patch)
-          : await this.persistUserSettings(userId, patch);
+    let saved: UserSettings | null;
+    if (patch && Object.hasOwn(patch, 'feedDisplay'))
+      saved = await this.updateFeedDisplay(userId, patch);
+    else if (patch && Object.hasOwn(patch, 'checkinSettingsBase'))
+      saved = await this.updateCatalogue(userId, 'checkinSettings', patch);
+    else if (patch && Object.hasOwn(patch, 'metricTrackingBase'))
+      saved = await this.updateCatalogue(userId, 'metricTracking', patch);
+    else saved = await this.persistUserSettings(userId, patch);
     if (saved) this.settingsChanges.next(userId);
     return saved;
   }
 
-  private async updateMetricCatalogue(
+  private async updateCatalogue(
     userId: number,
-    patch: Pick<Partial<UserSettings>, 'metricTracking'> & {
+    field: 'metricTracking' | 'checkinSettings',
+    patch: Partial<UserSettings> & {
       metricTrackingBase?: UserSettings['metricTracking'];
+      checkinSettingsBase?: UserSettings['checkinSettings'];
     },
   ) {
-    if (
-      !Object.hasOwn(patch, 'metricTracking') ||
-      Object.keys(patch).length !== 2
-    )
-      throw new BadRequestException('Send metric changes separately');
+    const label = field === 'metricTracking' ? 'Metric' : 'Check-in';
+    if (!Object.hasOwn(patch, field) || Object.keys(patch).length !== 2)
+      throw new BadRequestException(
+        `Send ${label.toLowerCase()} changes separately`,
+      );
     const settings = await this.getUserSettings(userId);
-    const previous = settings?.metricTracking ?? null;
-    if (!isDeepStrictEqual(previous, patch.metricTrackingBase))
-      throw new ConflictException('Metric settings have changed');
-    const metricTracking = validateMetricTracking(
-      patch.metricTracking,
-      previous,
-    );
+    const previous = settings?.[field] ?? null;
+    if (!isDeepStrictEqual(previous, patch[`${field}Base`]))
+      throw new ConflictException(`${label} settings have changed`);
+    const update =
+      field === 'metricTracking'
+        ? {
+            metricTracking: validateMetricTracking(
+              patch.metricTracking,
+              settings?.metricTracking,
+            ),
+          }
+        : {
+            checkinSettings: validateCheckinSettings(
+              patch.checkinSettings,
+              settings?.metricTracking,
+            ),
+          };
     const result = await this.usersSettingsRepository
       .createQueryBuilder()
       .update(UserSettings)
-      .set({ metricTracking })
+      .set(update)
       .where('"userId" = :userId', { userId })
-      .andWhere('"metricTracking" IS NOT DISTINCT FROM CAST(:base AS jsonb)', {
+      .andWhere(`"${field}" IS NOT DISTINCT FROM CAST(:base AS jsonb)`, {
         base: previous === null ? null : JSON.stringify(previous),
       })
       .execute();
     if (result.affected !== 1)
-      throw new ConflictException('Metric settings have changed');
+      throw new ConflictException(`${label} settings have changed`);
     return this.getUserSettings(userId);
   }
 

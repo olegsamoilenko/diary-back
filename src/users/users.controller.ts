@@ -303,6 +303,7 @@ export class UsersController {
       initializeThemeSelection?: boolean;
       feedDisplay?: unknown;
       metricTrackingBase?: UserSettings['metricTracking'];
+      checkinSettingsBase?: UserSettings['checkinSettings'];
     },
   ) {
     return await this.usersService.updateUserSettings(
