@@ -111,7 +111,7 @@ jobs:
             npm run build
           
             echo ">>> npm run migration:run"
-            npm run migration:run
+            NODE_ENV=production npm run migration:run
 
             echo ">>> systemctl restart nemory-api"
             sudo systemctl restart nemory-api

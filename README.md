@@ -27,6 +27,58 @@
 
 ## Project setup
 
+### PostgreSQL TLS у production
+
+API, міграції TypeORM і скрипт наповнення категорій форуму перевіряють ланцюжок
+сертифікатів PostgreSQL та ім’я сервера. Для DigitalOcean задайте `DB_HOST`
+як DNS-ім’я кластера з Connection Details.
+
+Перед першим деплоєм із цією зміною на бекенд-сервері встановіть **публічний**
+CA кластера в каталог, доступний користувачу `nemory`:
+
+```bash
+sudo install -o root -g root -m 0644 /etc/nemory/digitalocean-ca.crt /etc/ssl/certs/nemory-postgres-ca.pem
+sudo -u nemory test -r /etc/ssl/certs/nemory-postgres-ca.pem
+```
+
+У `/var/www/nemory-api/.env` задайте
+`DB_SSL_CA_FILE=/etc/ssl/certs/nemory-postgres-ca.pem`. Цей файл конфігурації
+читають і Nest, і CLI міграцій, який GitHub Actions запускає через SSH поза systemd.
+Без `DB_SSL_CA_FILE` діють довірені CA процесу Node.js. У production TLS
+обов’язковий навіть із `DB_SSL=false`. Локальні PostgreSQL на loopback та в
+dev/test Docker Compose можуть працювати без TLS.
+
+До публікації перевірте підключення зі старого релізу під користувачем `nemory`
+в `/var/www/nemory-api`. Команда виконує лише запит про власну сесію:
+
+```bash
+node -r dotenv/config <<'NODE'
+const { readFileSync } = require('node:fs');
+const { Client } = require('pg');
+const env = process.env;
+const db = new Client({
+  host: env.DB_HOST, port: Number(env.DB_PORT || 25060),
+  user: env.DB_USER, password: env.DB_PASSWORD, database: env.DB_DATABASE,
+  connectionTimeoutMillis: 5000,
+  ssl: { ca: readFileSync(env.DB_SSL_CA_FILE), rejectUnauthorized: true },
+});
+(async () => {
+  try {
+    await db.connect();
+    const { rows } = await db.query('SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()');
+    console.log(rows[0]);
+  } finally {
+    await db.end();
+  }
+})().catch(error => { console.error(error.code || error.name); process.exitCode = 1; });
+NODE
+```
+
+Очікуваний результат містить `ssl: true` і версію TLS. Якщо перевірка не проходить,
+звірте CA, доступ до файла та DNS-ім’я кластера перед деплоєм.
+
+### Install dependencies
+
 ```bash
 $ npm install
 ```

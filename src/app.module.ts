@@ -8,6 +8,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { postgresSsl } from './common/postgres-ssl';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { TestModule } from './test/test.module';
@@ -62,15 +63,7 @@ import { CaptureErrorFilter } from './common/filters/capture-error.filter';
       username: process.env.DB_USER,
       password: process.env.DB_PASSWORD,
       database: process.env.DB_DATABASE,
-      ssl: process.env.NODE_ENV !== 'development',
-      extra:
-        process.env.NODE_ENV === 'development'
-          ? {}
-          : {
-              ssl: {
-                rejectUnauthorized: false,
-              },
-            },
+      ssl: postgresSsl(),
       autoLoadEntities: true,
       synchronize: true,
     }),

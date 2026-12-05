@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
+import { postgresSsl } from './src/common/postgres-ssl';
 
-const useSsl = process.env.DB_SSL === 'true';
 const isCompiled = __dirname.includes('/dist');
 
 export default new DataSource({
@@ -12,10 +12,13 @@ export default new DataSource({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_DATABASE,
 
-  ssl: useSsl ? { rejectUnauthorized: false } : false,
+  ssl: postgresSsl(),
 
   entities: isCompiled
-    ? [__dirname + '/**/*.entity.js', __dirname + '/**/entities/!(*.spec|*.test).js']
+    ? [
+        __dirname + '/**/*.entity.js',
+        __dirname + '/**/entities/!(*.spec|*.test).js',
+      ]
     : ['src/**/*.entity.ts', 'src/**/entities/!(*.spec|*.test).ts'],
 
   migrations: isCompiled

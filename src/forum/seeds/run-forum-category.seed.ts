@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
+import { postgresSsl } from '../../common/postgres-ssl';
 import { ForumCategory } from '../entities/forum-category.entity';
 import { FORUM_CATEGORY_SEED } from './forum-category.seed';
 
@@ -11,11 +12,7 @@ async function run() {
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_DATABASE,
-    ssl: process.env.NODE_ENV !== 'development',
-    extra:
-      process.env.NODE_ENV === 'development'
-        ? {}
-        : { ssl: { rejectUnauthorized: false } },
+    ssl: postgresSsl(),
     entities: [ForumCategory],
     synchronize: false,
   });

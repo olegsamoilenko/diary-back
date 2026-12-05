@@ -3,6 +3,7 @@ require('dotenv').config({ quiet: true });
 require('ts-node/register/transpile-only');
 const assert = require('node:assert/strict');
 const { Client } = require('pg');
+const { postgresSsl } = require('../src/common/postgres-ssl');
 const { SeparateWebSearchCredits1793865600000 } = require('../src/migrations/1793865600000-SeparateWebSearchCredits');
 
 async function main() {
@@ -12,7 +13,7 @@ async function main() {
   const client = new Client({ host, port: Number(process.env.DB_PORT || 25060),
     user: process.env.DB_USER, password: process.env.DB_PASSWORD,
     database: process.env.DB_DATABASE, connectionTimeoutMillis: 5000,
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+    ssl: postgresSsl() });
   await client.connect();
   try {
     await client.query('BEGIN');
