@@ -81,14 +81,20 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.DEPLOY_KEY }}
 
-      - name: Add server to known_hosts
+      - name: Load pinned server host key
+        env:
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
         run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -H 164.92.212.254 >> ~/.ssh/known_hosts
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS:?Set the DEPLOY_KNOWN_HOSTS repository variable}" | tr -d '\r' > "$RUNNER_TEMP/nemory-api-known_hosts"
+          ssh-keygen -F 164.92.212.254 -f "$RUNNER_TEMP/nemory-api-known_hosts" > /dev/null
 
       - name: Deploy to server
         run: |
-          ssh -o StrictHostKeyChecking=yes nemory@164.92.212.254 "bash -s -- '${GITHUB_SHA}'" << 'EOF'
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/nemory-api-known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            nemory@164.92.212.254 "bash -s -- '${GITHUB_SHA}'" << 'EOF'
             set -e
 
             APP_DIR=/var/www/nemory-api
