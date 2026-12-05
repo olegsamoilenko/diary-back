@@ -5721,10 +5721,8 @@ NEMORY RESPONSE:
       );
     if (
       !normalized.assistant.text ||
-      this.countStringTokens(
-        [normalized.assistant.text],
-        AiModel.GPT_6_LUNA,
-      ) >= this.countStringTokens([assistantText], AiModel.GPT_6_LUNA)
+      this.countStringTokens([normalized.assistant.text], AiModel.GPT_6_LUNA) >=
+        this.countStringTokens([assistantText], AiModel.GPT_6_LUNA)
     )
       normalized.assistant.text = assistantText;
     if (!MEMORY_TAG_GENERATION_V2_ENABLED) {

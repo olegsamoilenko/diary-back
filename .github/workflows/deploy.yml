@@ -31,12 +31,12 @@ jobs:
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: diary-back
           persist-credentials: false
       # The parity test reads the actual frontend event policy as a sibling file.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: olegsamoilenko/diary-front
           path: diary-front
@@ -44,7 +44,7 @@ jobs:
           sparse-checkout-cone-mode: false
           token: ${{ secrets.DIARY_FRONT_READ_TOKEN || github.token }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: diary-back/package.json
           cache: npm

@@ -18,7 +18,12 @@ export type ResponseOutputPurpose =
 export function getOpenAiReasoningOptions(modelId: string): {
   reasoning_effort?: 'medium';
 } {
-  return ['gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6.1-terra', 'gpt-6-luna'].includes(modelId)
+  return [
+    'gpt-5.6-terra',
+    'gpt-5.6-luna',
+    'gpt-6.1-terra',
+    'gpt-6-luna',
+  ].includes(modelId)
     ? { reasoning_effort: 'medium' }
     : {};
 }
@@ -61,16 +66,18 @@ export function estimateResponseOutputTokens(
   if (purpose === 'tier_response') {
     // Preserve the existing affordability estimate independently of provider limits.
     // Reserve is an initial technical allowance, not a promise of sufficient reasoning.
-    const reasoning =
-      isQwenMax
-        ? qwenBudget
-        : /^gpt-[56]/.test(modelId) || isAdaptiveSonnet(modelId)
-          ? 4096
-          : 0;
+    const reasoning = isQwenMax
+      ? qwenBudget
+      : /^gpt-[56]/.test(modelId) || isAdaptiveSonnet(modelId)
+        ? 4096
+        : 0;
     return responseTokenLimit + reasoning + 256;
   }
   // Capsule text has its own measured limit; this budget also pays for reasoning/JSON.
-  if (purpose === 'period_capsule' && (modelId === 'gpt-5.6-luna' || modelId === 'gpt-6-luna'))
+  if (
+    purpose === 'period_capsule' &&
+    (modelId === 'gpt-5.6-luna' || modelId === 'gpt-6-luna')
+  )
     return Math.min(responseTokenLimit, 8192);
   if (isQwenMax) return responseTokenLimit + qwenBudget;
   const cappedModel =

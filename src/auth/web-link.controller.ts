@@ -40,13 +40,22 @@ type Approval = { subject: UserAccessClaims; requestId: string };
 type WebSession = { subject: UserAccessClaims; deviceId: string };
 
 export async function resolveWebSession(
-  token: unknown, jwt: JwtService, users: UsersService, devices: Repository<UserSession>,
+  token: unknown,
+  jwt: JwtService,
+  users: UsersService,
+  devices: Repository<UserSession>,
 ) {
-  if (typeof token !== 'string' || token.length > 4096) throw new UnauthorizedException();
+  if (typeof token !== 'string' || token.length > 4096)
+    throw new UnauthorizedException();
   let session: WebSession;
   try {
-    session = await jwt.verifyAsync<WebSession>(token, { audience: sessionAudience, algorithms: ['HS256'] });
-  } catch { throw new UnauthorizedException(); }
+    session = await jwt.verifyAsync<WebSession>(token, {
+      audience: sessionAudience,
+      algorithms: ['HS256'],
+    });
+  } catch {
+    throw new UnauthorizedException();
+  }
   const user = await users.findById(session.subject.id);
   assertCurrentUserAccess(session.subject, user, process.env.JWT_SECRET ?? '');
   const where = { userId: user.id, deviceId: session.deviceId };
@@ -176,23 +185,44 @@ export class WebLinkAuthController {
   @Post('internal/web-link/settings')
   @UseGuards(WebLinkInternalGuard)
   @HttpCode(200)
-  async settings(@Body() body: { token?: string; patch?: Record<string, unknown> }) {
+  async settings(
+    @Body() body: { token?: string; patch?: Record<string, unknown> },
+  ) {
     const { profile } = await this.resolve(body?.token);
     const patch = body.patch;
     if (patch !== undefined) {
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
-          !Object.keys(patch).length || Object.keys(patch).some(k => !['themeSelection', 'timeFormat'].includes(k)))
+      if (
+        !patch ||
+        typeof patch !== 'object' ||
+        Array.isArray(patch) ||
+        !Object.keys(patch).length ||
+        Object.keys(patch).some(
+          (k) => !['themeSelection', 'timeFormat'].includes(k),
+        )
+      )
         throw new BadRequestException();
-      if ('timeFormat' in patch && !Object.values(TimeFormat).includes(patch.timeFormat as TimeFormat))
+      if (
+        'timeFormat' in patch &&
+        !Object.values(TimeFormat).includes(patch.timeFormat as TimeFormat)
+      )
         throw new BadRequestException();
       await this.users.updateUserSettings(profile.id, {
-        ...('timeFormat' in patch ? { timeFormat: patch.timeFormat as TimeFormat } : {}),
-        ...('themeSelection' in patch ? { themeSelection: validateThemeSelection(patch.themeSelection) } : {}),
+        ...('timeFormat' in patch
+          ? { timeFormat: patch.timeFormat as TimeFormat }
+          : {}),
+        ...('themeSelection' in patch
+          ? { themeSelection: validateThemeSelection(patch.themeSelection) }
+          : {}),
       });
     }
     const settings = await this.users.getUserSettings(profile.id);
     if (!settings) throw new GoneException();
-    return { owner: profile.id, themeSelection: settings.themeSelection, theme: settings.theme, timeFormat: settings.timeFormat };
+    return {
+      owner: profile.id,
+      themeSelection: settings.themeSelection,
+      theme: settings.theme,
+      timeFormat: settings.timeFormat,
+    };
   }
 
   @Post('internal/web-link/session')

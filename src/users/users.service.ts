@@ -1717,7 +1717,9 @@ export class UsersService {
       );
     }
     if ('aiModel' in safeSettingsUpdate) {
-      safeSettingsUpdate.aiModel = compatibleAiModelPreference(safeSettingsUpdate.aiModel);
+      safeSettingsUpdate.aiModel = compatibleAiModelPreference(
+        safeSettingsUpdate.aiModel,
+      );
     }
 
     if (

@@ -164,8 +164,13 @@ export function mediaPricingCatalog() {
       image,
       requestLimits: mediaRequestLimits(model as AiModel),
       ...getModelPriceCredits(normalizeAiModel(model)),
-      longContextThreshold: /^(?:gpt-5\.6-|gpt-6\.1-terra$|gpt-6-luna$)/.test(model) ? 272000 : null,
-      longContextInputMultiplier: /^(?:gpt-5\.6-|gpt-6\.1-terra$|gpt-6-luna$)/.test(model) ? 2 : 1,
+      longContextThreshold: /^(?:gpt-5\.6-|gpt-6\.1-terra$|gpt-6-luna$)/.test(
+        model,
+      )
+        ? 272000
+        : null,
+      longContextInputMultiplier:
+        /^(?:gpt-5\.6-|gpt-6\.1-terra$|gpt-6-luna$)/.test(model) ? 2 : 1,
     })),
   };
 }

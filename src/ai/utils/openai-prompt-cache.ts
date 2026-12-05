@@ -98,7 +98,9 @@ export function getCacheWriteInputTokens(usage: unknown): number {
 }
 
 export function supportsExplicitPromptCaching(modelId: string): boolean {
-  return /^(?:gpt-5\.6(?:-|$)|gpt-6\.1-terra$|gpt-6-luna$)/i.test(modelId.trim());
+  return /^(?:gpt-5\.6(?:-|$)|gpt-6\.1-terra$|gpt-6-luna$)/i.test(
+    modelId.trim(),
+  );
 }
 
 export function getOpenAiPromptCacheOptions(

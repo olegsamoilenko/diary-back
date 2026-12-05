@@ -560,9 +560,7 @@ export class PeriodicAnalysisService {
         : '';
     return {
       text,
-      tokens: text
-        ? this.ai.countStringTokens([text], AiModel.GPT_6_LUNA)
-        : 0,
+      tokens: text ? this.ai.countStringTokens([text], AiModel.GPT_6_LUNA) : 0,
     };
   }
 
@@ -611,10 +609,7 @@ export class PeriodicAnalysisService {
         dailyCapsuleMessages(messages, '', evidence, capsulePolicy),
         AiModel.GPT_6_LUNA,
       ) + outputLimit;
-    const capsuleRates = getModelPriceCredits(
-      AiModel.GPT_6_LUNA,
-      capsuleInput,
-    );
+    const capsuleRates = getModelPriceCredits(AiModel.GPT_6_LUNA, capsuleInput);
     estimatedMaxCredits +=
       Math.ceil((capsuleInput * capsuleRates.inPer1M) / 1000000) +
       Math.ceil((capsulePolicy.outputLimit * capsuleRates.outPer1M) / 1000000);
@@ -1231,10 +1226,7 @@ export class PeriodicAnalysisService {
           traceId: dto.requestId,
           start: dto.start,
           briefMemory,
-          tokens: this.ai.countStringTokens(
-            [briefMemory],
-            AiModel.GPT_6_LUNA,
-          ),
+          tokens: this.ai.countStringTokens([briefMemory], AiModel.GPT_6_LUNA),
         });
       }
       const capsule = withDailySourceObservations(generatedCapsule, evidence);

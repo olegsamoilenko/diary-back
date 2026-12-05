@@ -30,9 +30,24 @@ export const MODEL_PRICE_CREDITS: Partial<Record<AiModel, ModelPriceCredits>> =
       outPer1M: 60000,
     },
     // Standard API, 10,000 credits/USD. Short cache writes for each provider.
-    [AiModel.QWEN_4_MAX]: { inPer1M: 15000, cachedInPer1M: 750, cacheWriteInPer1M: 18750, outPer1M: 45000 },
-    [AiModel.GPT_6_1_TERRA]: { inPer1M: 10000, cachedInPer1M: 500, cacheWriteInPer1M: 12500, outPer1M: 50000 },
-    [AiModel.GPT_6_LUNA]: { inPer1M: 1000, cachedInPer1M: 100, cacheWriteInPer1M: 1250, outPer1M: 5000 },
+    [AiModel.QWEN_4_MAX]: {
+      inPer1M: 15000,
+      cachedInPer1M: 750,
+      cacheWriteInPer1M: 18750,
+      outPer1M: 45000,
+    },
+    [AiModel.GPT_6_1_TERRA]: {
+      inPer1M: 10000,
+      cachedInPer1M: 500,
+      cacheWriteInPer1M: 12500,
+      outPer1M: 50000,
+    },
+    [AiModel.GPT_6_LUNA]: {
+      inPer1M: 1000,
+      cachedInPer1M: 100,
+      cacheWriteInPer1M: 1250,
+      outPer1M: 5000,
+    },
     // OpenAI Standard, short context; verified 2026-09-20.
     // https://developers.openai.com/api/docs/pricing
     [AiModel.GPT_5_6_TERRA]: {
@@ -128,7 +143,12 @@ export function getModelPriceCredits(
   // The whole request uses the long-context tier, including cached input.
   const longContext =
     inputTokens > 272_000 &&
-    [AiModel.GPT_5_6_TERRA, AiModel.GPT_5_6_LUNA, AiModel.GPT_6_1_TERRA, AiModel.GPT_6_LUNA].includes(model);
+    [
+      AiModel.GPT_5_6_TERRA,
+      AiModel.GPT_5_6_LUNA,
+      AiModel.GPT_6_1_TERRA,
+      AiModel.GPT_6_LUNA,
+    ].includes(model);
   const inputMultiplier = longContext ? 2 : 1;
   const outputMultiplier = longContext ? 1.5 : 1;
 

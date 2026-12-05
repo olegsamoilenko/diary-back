@@ -49,20 +49,10 @@ describe('approved visible-response budgets', () => {
       expect(budget).toBe(expected);
       expect(getQwenReasoningOptions(budget).thinking_budget).toBe(expected);
       expect(
-        estimateResponseOutputTokens(
-          'qwen4-max',
-          900,
-          'tier_response',
-          budget,
-        ),
+        estimateResponseOutputTokens('qwen4-max', 900, 'tier_response', budget),
       ).toBe(900 + Number(expected) + 256);
       expect(
-        getResponseOutputTokenLimit(
-          'qwen4-max',
-          900,
-          'tier_response',
-          budget,
-        ),
+        getResponseOutputTokenLimit('qwen4-max', 900, 'tier_response', budget),
       ).toBeUndefined();
     },
   );

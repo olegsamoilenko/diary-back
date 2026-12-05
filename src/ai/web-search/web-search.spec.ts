@@ -210,11 +210,7 @@ describe('shared optional web lookup', () => {
     expect(f.ai.openai.responses.create).not.toHaveBeenCalled();
   });
 
-  it.each([
-    AiModel.GPT_6_1_TERRA,
-    AiModel.QWEN_4_MAX,
-    AiModel.CLAUDE_SONNET_5,
-  ])(
+  it.each([AiModel.GPT_6_1_TERRA, AiModel.QWEN_4_MAX, AiModel.CLAUDE_SONNET_5])(
     'uses one public-query lookup with %s, retains source links and bills each stage once',
     async (model) => {
       const f = fixture(model);
