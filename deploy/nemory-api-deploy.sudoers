@@ -1,0 +1,2 @@
+# Only the release helper may run as the application owner. "" forbids arguments.
+nemory-api-deploy ALL=(nemory) NOPASSWD: NOSETENV: /usr/local/bin/deploy-nemory-api ""

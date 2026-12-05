@@ -69,18 +69,9 @@ jobs:
       group: nemory-api-production
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    permissions: {}
 
     steps:
-      - name: Checkout code (не обов'язково, але можна залишити)
-        uses: actions/checkout@v4
-
-      - name: Set up SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.DEPLOY_KEY }}
-
       - name: Load pinned server host key
         env:
           DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
@@ -91,39 +82,17 @@ jobs:
           ssh-keygen -F 164.92.212.254 -f "$RUNNER_TEMP/nemory-api-known_hosts" > /dev/null
 
       - name: Deploy to server
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+          set -euo pipefail
+          umask 077
+          keyfile=$(mktemp "$RUNNER_TEMP/nemory-api-key.XXXXXXXX")
+          trap 'rm -f -- "$keyfile"' EXIT
+          printf '%s\n' "${DEPLOY_SSH_KEY:?Set the DEPLOY_SSH_KEY repository secret}" | tr -d '\r' > "$keyfile"
+          unset DEPLOY_SSH_KEY
+
+          ssh -nT -i "$keyfile" -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none \
+            -o ConnectTimeout=15 -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$RUNNER_TEMP/nemory-api-known_hosts" -o GlobalKnownHostsFile=/dev/null \
-            nemory@164.92.212.254 "bash -s -- '${GITHUB_SHA}'" << 'EOF'
-            set -e
-
-            APP_DIR=/var/www/nemory-api
-
-            echo ">>> cd \$APP_DIR"
-            cd "$APP_DIR"
-
-            echo ">>> git fetch + reset"
-            git fetch --all
-            if [ "$(git rev-parse origin/main)" != "$1" ]; then
-              echo "A newer main commit is pending its own checks; skipping this deployment."
-              exit 0
-            fi
-            git reset --hard "$1"
-
-            echo ">>> npm ci"
-            npm ci
-
-            echo ">>> npm run build"
-            npm run build
-          
-            echo ">>> npm run migration:run"
-            NODE_ENV=production npm run migration:run
-
-            echo ">>> systemctl restart nemory-api"
-            sudo systemctl restart nemory-api
-
-            echo ">>> status"
-            sudo systemctl status nemory-api --no-pager -l || true
-
-            echo ">>> done"
-          EOF
+            nemory-api-deploy@164.92.212.254 "deploy $GITHUB_SHA"

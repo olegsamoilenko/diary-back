@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# -ne 0 || $(id -un) != nemory ]]; then
+  echo 'Run as nemory with the revision on standard input.' >&2
+  exit 2
+fi
+if ! IFS= read -r revision || [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then
+  echo 'Invalid deployment revision.' >&2
+  exit 2
+fi
+exec </dev/null
+export GIT_TERMINAL_PROMPT=0
+
+cd /var/www/nemory-api
+# Serialize invocations even if two SSH clients request a deployment.
+exec 9<.git
+flock -w 900 9
+git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' 9<&-
+main_revision=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')
+if [[ $revision != "$main_revision" ]]; then
+  echo 'Skipping deployment because the requested commit is no longer main.'
+  exit 0
+fi
+
+git reset --hard "$revision" 9<&-
+npm ci 9<&-
+npm run build 9<&-
+NODE_ENV=production npm run migration:run 9<&-
+sudo -n /usr/bin/systemctl restart nemory-api
+
+for ((attempt = 1; attempt <= 30; attempt++)); do
+  if /usr/bin/systemctl is-active --quiet nemory-api &&
+    status=$(curl --noproxy '*' --silent --max-time 2 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3001/health) &&
+    [[ $status == 200 ]]; then
+    echo "Deployed $revision. nemory-api is active and /health is responding."
+    exit 0
+  fi
+  sleep 1
+done
+echo 'nemory-api did not pass its health check after restart.' >&2
+exit 1

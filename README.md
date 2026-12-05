@@ -116,6 +116,10 @@ $ npm run test:cov
 
 GitHub Actions runs `npm run verify` (typecheck, ESLint, Jest and build) on pushes and on pull requests targeting `main`. Production deployment requires the check to pass for the exact `main` commit. The event-policy parity test reads `../diary-front/logging/eventPolicy.ts`. When the frontend repository is private, supply the Actions secret `DIARY_FRONT_READ_TOKEN` with read-only contents access to that repository.
 
+For the dedicated `nemory-api-deploy` SSH account, install both scripts from `deploy/` in `/usr/local/bin/` owned by root (0755). Its root-managed `authorized_keys` entry uses `restrict,command="/usr/local/bin/ssh-deploy-nemory-api"` before the deployment public key. Validate `deploy/nemory-api-deploy.sudoers` with `visudo -cf` before installing it in `/etc/sudoers.d/nemory-api-deploy` owned by root (0440).
+
+GitHub Actions connects as `nemory-api-deploy` with the repository secret `DEPLOY_SSH_KEY`, verifies the host against the repository variable `DEPLOY_KNOWN_HOSTS`, and sends `deploy <full commit SHA>`. The release helper runs as `nemory`, checks the current remote `main`, then builds, runs migrations and restarts the service. A restart succeeds only when the service is active and its local health endpoint returns HTTP 200. Keep the existing deployment access until the dedicated key has passed a release and the recovery path has been verified.
+
 The CI suite runs in a single Jest process and stops on the first failing suite. This avoids Jest 29's 500 ms shutdown deadline for forked test workers. To trace an open resource if Jest hangs, run `npm run test:ci -- --detectOpenHandles` or `npm test -- --runInBand --detectOpenHandles`.
 
 The test job starts a fresh PostgreSQL 16 and Redis 7 on each runner, waits for both health checks, then passes the PostgreSQL container ID and Redis host port to Jest. A skipped suite, skipped test or todo fails the deployment gate and prints the affected file paths. Ordinary `npm test` remains available for focused development runs.
