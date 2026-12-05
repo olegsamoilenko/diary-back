@@ -2,8 +2,11 @@ export enum AiModel {
   GPT_IMAGE_2_5_FLARE = 'gpt-image-2.5-flare',
   GPT_4O_MINI_TRANSCRIBE = 'gpt-4o-mini-transcribe',
   QWEN_3_8_MAX = 'qwen3.8-max',
+  QWEN_4_MAX = 'qwen4-max',
   GPT_5_6_TERRA = 'gpt-5.6-terra',
+  GPT_6_1_TERRA = 'gpt-6.1-terra',
   GPT_5_6_LUNA = 'gpt-5.6-luna',
+  GPT_6_LUNA = 'gpt-6-luna',
   GPT_5_4 = 'gpt-5.4',
   GPT_5_2 = 'gpt-5.2',
   GPT_5_1 = 'gpt-5.1',
@@ -23,17 +26,28 @@ export enum AiModel {
   CLAUDE_SONNET_4_6 = 'claude-sonnet-4-6',
 }
 
-export const DEFAULT_AI_MODEL = AiModel.GPT_5_6_TERRA;
+export const DEFAULT_AI_MODEL = AiModel.GPT_6_1_TERRA;
 export const DEFAULT_SHORT_AI_REFLECTION_ENABLED = false;
 
 export const AI_MODEL_STORAGE_VALUES: string[] = Object.values(AiModel);
 
 export function normalizeAiModel(value: unknown): AiModel {
+  if (value === AiModel.GPT_5_6_TERRA) return AiModel.GPT_6_1_TERRA;
+  if (value === AiModel.GPT_5_6_LUNA) return AiModel.GPT_6_LUNA;
+  if (value === AiModel.QWEN_3_8_MAX) return AiModel.QWEN_4_MAX;
   // Sonnet 5 is replaced for new requests; historical usage keeps its original ID.
   if (value === AiModel.CLAUDE_SONNET_5) return AiModel.CLAUDE_SONNET_5_5;
   return Object.values(AiModel).includes(value as AiModel)
     ? (value as AiModel)
     : DEFAULT_AI_MODEL;
+}
+
+// Released clients recognize these preference IDs. Resolve the provider model at execution.
+export function compatibleAiModelPreference(value: unknown): AiModel {
+  const model = normalizeAiModel(value);
+  if (model === AiModel.QWEN_4_MAX) return AiModel.QWEN_3_8_MAX;
+  if (model === AiModel.GPT_6_1_TERRA) return AiModel.GPT_5_6_TERRA;
+  return model;
 }
 
 export enum Theme {

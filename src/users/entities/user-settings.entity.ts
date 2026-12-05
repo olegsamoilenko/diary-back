@@ -12,7 +12,6 @@ import {
 import { User } from './user.entity';
 import {
   AiModel,
-  DEFAULT_AI_MODEL,
   TimeFormat,
   DateFormat,
   Lang,
@@ -69,7 +68,7 @@ export class UserSettings {
   @Column({ type: 'varchar', length: 255, nullable: true, default: null })
   conversationLanguage: ConversationLanguage;
 
-  @Column({ type: 'varchar', length: 255, default: DEFAULT_AI_MODEL })
+  @Column({ type: 'varchar', length: 255, default: AiModel.GPT_5_6_TERRA })
   aiModel: AiModel;
 
   @Column({ type: 'boolean', default: true })

@@ -8,13 +8,14 @@ export function getQwenClientOptions(
 ): ClientOptions {
   const apiKey = env.DASHSCOPE_API_KEY?.trim();
   const baseURL = env.QWEN_BASE_URL?.trim().replace(/\/$/, '');
-  const model = env.QWEN_MODEL?.trim() || 'qwen3.8-max';
+  const model = env.QWEN_MODEL?.trim() || 'qwen4-max';
+  const supportedModel = model === 'qwen4-max' || model === 'qwen3.8-max';
   const local = aiServiceConnection('qwen', env);
-  if (local && model === 'qwen3.8-max')
+  if (local && supportedModel)
     return { ...local, timeout: 600_000, maxRetries: 0 };
   if (local)
     throw new ServiceUnavailableException(
-      'Qwen requires QWEN_MODEL=qwen3.8-max.',
+      'Qwen requires QWEN_MODEL=qwen4-max (or legacy qwen3.8-max).',
     );
   if (!apiKey || !baseURL) {
     throw new ServiceUnavailableException(
@@ -25,10 +26,10 @@ export function getQwenClientOptions(
     !/^https:\/\/[a-z0-9-]+\.ap-southeast-1\.maas\.aliyuncs\.com\/compatible-mode\/v1$/.test(
       baseURL,
     ) ||
-    model !== 'qwen3.8-max'
+    !supportedModel
   ) {
     throw new ServiceUnavailableException(
-      'Qwen requires a Singapore OpenAI-compatible endpoint and QWEN_MODEL=qwen3.8-max.',
+      'Qwen requires a Singapore OpenAI-compatible endpoint and QWEN_MODEL=qwen4-max (or legacy qwen3.8-max).',
     );
   }
   return { apiKey, baseURL, timeout: 600_000, maxRetries: 0 };

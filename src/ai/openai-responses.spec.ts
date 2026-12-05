@@ -18,7 +18,7 @@ function finalResponse(status = 'completed') {
   return {
     id: 'resp_test',
     status,
-    model: 'gpt-5.6-terra',
+    model: 'gpt-6.1-terra',
     incomplete_details:
       status === 'incomplete' ? { reason: 'max_output_tokens' } : null,
     output: [
@@ -40,7 +40,7 @@ function finalResponse(status = 'completed') {
 function fixture({
   images = true,
   streaming = true,
-  model = AiModel.GPT_5_6_TERRA,
+  model = AiModel.GPT_6_1_TERRA,
 } = {}) {
   const service: any = Object.create(AiService.prototype);
   const create = jest.fn<(payload: any, options?: any) => Promise<any>>(
@@ -220,8 +220,8 @@ describe('OpenAI image Responses comparison adapter', () => {
     },
   );
   it('does not route Qwen images to OpenAI', async () => {
-    expect(MODEL_REGISTRY[AiModel.QWEN_3_8_MAX].provider).toBe(AiProvider.QWEN);
-    const f = fixture({ model: AiModel.QWEN_3_8_MAX });
+    expect(MODEL_REGISTRY[AiModel.QWEN_4_MAX].provider).toBe(AiProvider.QWEN);
+    const f = fixture({ model: AiModel.QWEN_4_MAX });
     await f.service.executeResponse(f.request);
     expect(f.create).not.toHaveBeenCalled();
     expect(f.chat).toHaveBeenCalledTimes(1);
@@ -273,7 +273,7 @@ describe('OpenAI image Responses comparison adapter', () => {
   it.each([false, true])(
     'charges cancelled reasoning-only responses only with provider usage and alerts (provider usage=%s)',
     async (withUsage) => {
-      const f = fixture({ images: false, model: AiModel.QWEN_3_8_MAX });
+      const f = fixture({ images: false, model: AiModel.QWEN_4_MAX });
       const controller = new AbortController();
       f.request.runtime = { signal: controller.signal, outputLimit: 2048 };
       f.chat.mockImplementation(async () =>
@@ -477,7 +477,7 @@ describe('OpenAI image Responses comparison adapter', () => {
 describe('uncapped main response transport', () => {
   it('does not restore an output cap when mapping chat requests with media to Responses', () => {
     const request = toResponsesRequest({
-      model: 'gpt-5.6-terra',
+      model: 'gpt-6.1-terra',
       messages: [
         { role: 'user', content: [{ type: 'text', text: 'Explain this' }] },
       ],
@@ -520,14 +520,14 @@ describe('journal follow-up cache boundaries with a source photo', () => {
     ];
     const first = toResponsesRequest(
       {
-        model: 'gpt-5.6-terra',
+        model: 'gpt-6.1-terra',
         messages: [...history, task('1'), question],
       },
       true,
     );
     const second = toResponsesRequest(
       {
-        model: 'gpt-5.6-terra',
+        model: 'gpt-6.1-terra',
         messages: [
           ...history,
           question,

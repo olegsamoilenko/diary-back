@@ -62,7 +62,7 @@ describe('response admission before paid work', () => {
         (
           assertRequestAffordable.mock.calls[0] as unknown as [number, number]
         )[1],
-      ).toBeGreaterThan(500);
+      ).toBeGreaterThan(hasMedia ? 600 : 0);
       expect(transcribe).not.toHaveBeenCalled();
       expect(generate).not.toHaveBeenCalled();
     },

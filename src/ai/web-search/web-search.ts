@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import { AiModel } from 'src/users/types';
 
-export const WEB_SEARCH_MODEL = AiModel.GPT_5_6_LUNA;
+export const WEB_SEARCH_MODEL = AiModel.GPT_6_LUNA;
 export const WEB_SEARCH_MAX_OUTPUT = 3000;
 export const WEB_SEARCH_MAX_TOOL_CALLS = 3;
 const REQUEST_KEY = '_nemoryWebSearch';

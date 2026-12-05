@@ -32,7 +32,7 @@ export class DialogContextService {
     if (dto.expectedUserId !== userId)
       throw new ConflictException('Dialog account changed');
     const count = (text: string) =>
-      this.ai.countStringTokens([text], AiModel.GPT_5_6_LUNA);
+      this.ai.countStringTokens([text], AiModel.GPT_6_LUNA);
     const sourceTokens = count(dto.source);
     const threshold = dialogHistoryThreshold(
       await this.subscriptions.getEffectiveAiBasePlanId(userId),
@@ -48,7 +48,7 @@ export class DialogContextService {
       throw new ConflictException('DIALOG_COMPRESSION_ALREADY_STARTED');
     const result = await this.ai.executeResponse({
       userId,
-      model: AiModel.GPT_5_6_LUNA,
+      model: AiModel.GPT_6_LUNA,
       mode: 'dialog',
       messages: [
         {

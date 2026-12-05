@@ -289,6 +289,12 @@ export class UsersController {
   }
 
   @UseGuards(AuthGuard('jwt'))
+  @Get('settings')
+  getAccountSettings(@ActiveUserData() user: ActiveUserDataT) {
+    return this.usersService.getUserSettings(user.id);
+  }
+
+  @UseGuards(AuthGuard('jwt'))
   @Post('update-settings')
   async updateUserSettings(
     @ActiveUserData() user: ActiveUserDataT,

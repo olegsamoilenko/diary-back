@@ -28,7 +28,11 @@ describe('web device authentication', () => {
   };
   const id = '30f93da7-993a-4a89-a8e4-31c725534cc3';
   const jwt = new JwtService({ secret });
-  const users = { findById: jest.fn<UsersService['findById']>() };
+  const users = {
+    findById: jest.fn<UsersService['findById']>(),
+    getUserSettings: jest.fn<UsersService['getUserSettings']>(),
+    updateUserSettings: jest.fn<UsersService['updateUserSettings']>(),
+  };
   const devices = {
     exist: jest.fn<Repository<UserSession>['exist']>(),
     delete: jest.fn(),
@@ -52,6 +56,16 @@ describe('web device authentication', () => {
   });
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+  it('limits web settings changes to the owner of an active browser session', async () => {
+    const token = jwt.sign({subject: userAccessClaims(user, secret), deviceId: id}, {audience:'nemory-web-session'});
+    await expect(api.settings({token, patch:{userId: 999}})).rejects.toThrow();
+    devices.exist.mockResolvedValueOnce(false);
+    await expect(api.settings({token, patch:{timeFormat:'12h'}})).rejects.toThrow(UnauthorizedException);
+    expect(users.updateUserSettings).not.toHaveBeenCalled();
+    users.getUserSettings.mockResolvedValue({timeFormat:'12h'} as Awaited<ReturnType<UsersService['getUserSettings']>>);
+    await expect(api.settings({token, patch:{timeFormat:'12h'}})).resolves.toMatchObject({owner:user.id,timeFormat:'12h'});
+    expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, {timeFormat:'12h'});
   });
   afterAll(() => {
     if (oldSecret === undefined) delete process.env.JWT_SECRET;

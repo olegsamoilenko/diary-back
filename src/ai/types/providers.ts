@@ -40,10 +40,22 @@ export const MODEL_REGISTRY: Record<AiModel, ModelSpec> = {
     providerModelId: 'qwen3.8-max',
     caps: [AiCapability.CHAT],
   },
+  [AiModel.QWEN_4_MAX]: {
+    key: AiModel.QWEN_4_MAX,
+    provider: AiProvider.QWEN,
+    providerModelId: 'qwen4-max',
+    caps: [AiCapability.CHAT],
+  },
   [AiModel.GPT_5_6_TERRA]: {
     key: AiModel.GPT_5_6_TERRA,
     provider: AiProvider.OPENAI,
     providerModelId: 'gpt-5.6-terra',
+    caps: [AiCapability.CHAT],
+  },
+  [AiModel.GPT_6_1_TERRA]: {
+    key: AiModel.GPT_6_1_TERRA,
+    provider: AiProvider.OPENAI,
+    providerModelId: 'gpt-6.1-terra',
     caps: [AiCapability.CHAT],
   },
   [AiModel.GPT_5_6_LUNA]: {
@@ -51,6 +63,12 @@ export const MODEL_REGISTRY: Record<AiModel, ModelSpec> = {
     provider: AiProvider.OPENAI,
     providerModelId: 'gpt-5.6-luna',
     caps: [AiCapability.CHAT],
+  },
+  [AiModel.GPT_6_LUNA]: {
+    key: AiModel.GPT_6_LUNA,
+    provider: AiProvider.OPENAI,
+    providerModelId: 'gpt-6-luna',
+    caps: [AiCapability.CHAT, AiCapability.MEMORY],
   },
   [AiModel.GPT_5_4]: {
     key: AiModel.GPT_5_4,

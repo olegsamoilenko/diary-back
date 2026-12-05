@@ -62,7 +62,7 @@ function searchResponse() {
 }
 
 function fixture(
-  model = AiModel.GPT_5_6_TERRA,
+  model = AiModel.GPT_6_1_TERRA,
   format: 'text' | 'json' = 'text',
 ) {
   const ai: any = Object.create(AiService.prototype);
@@ -211,8 +211,8 @@ describe('shared optional web lookup', () => {
   });
 
   it.each([
-    AiModel.GPT_5_6_TERRA,
-    AiModel.QWEN_3_8_MAX,
+    AiModel.GPT_6_1_TERRA,
+    AiModel.QWEN_4_MAX,
     AiModel.CLAUDE_SONNET_5,
   ])(
     'uses one public-query lookup with %s, retains source links and bills each stage once',
@@ -235,7 +235,7 @@ describe('shared optional web lookup', () => {
       );
       expect(lookup.max_tool_calls).toBe(3);
       const lookupEstimate = tokensToCredits(
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
         8000 * WEB_SEARCH_MAX_TOOL_CALLS,
         WEB_SEARCH_MAX_OUTPUT,
         0,
@@ -269,7 +269,7 @@ describe('shared optional web lookup', () => {
       ).toEqual([false, false, true]);
       const answerCost = tokensToCredits(model, 100, 20);
       const searchCost = tokensToCredits(
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
         1000,
         100,
         200,
@@ -286,7 +286,7 @@ describe('shared optional web lookup', () => {
   );
 
   it('keeps structured responses valid and never streams the internal search request', async () => {
-    const f = fixture(AiModel.GPT_5_6_TERRA, 'json');
+    const f = fixture(AiModel.GPT_6_1_TERRA, 'json');
     const result = await f.ai.executeResponse(f.request);
     const body = JSON.parse(result.fullText);
     expect(body.shortText).toContain('https://example.org/hours');

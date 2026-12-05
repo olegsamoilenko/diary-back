@@ -45,7 +45,7 @@ describe('shared pre-response dialogue compression', () => {
     });
     expect(f.ai.executeResponse).toHaveBeenCalledTimes(1);
     const call = f.ai.executeResponse.mock.calls[0][0] as any;
-    expect(call.model).toBe('gpt-5.6-luna');
+    expect(call.model).toBe('gpt-6-luna');
     expect(call.messages[1].content).toBe(f.dto.source);
     expect(call.messages[0].content).toContain('approximately 2500');
     expect(call.runtime.outputPurpose).toBe('tier_response');

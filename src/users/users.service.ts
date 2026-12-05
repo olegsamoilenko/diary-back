@@ -32,6 +32,7 @@ import { SaltService } from 'src/salt/salt.service';
 import { generateHash } from 'src/common/utils/generateHash';
 import { ChangeUserAuthDataDto } from './dto/change-user-auth-data.dto';
 import { emailChangeSubject } from '../common/translations';
+import { Subject } from 'rxjs';
 import { EmailsService } from 'src/emails/emails.service';
 import { UserSettings } from './entities/user-settings.entity';
 import { DEFAULT_SHORT_AI_REFLECTION_ENABLED } from './types/settings';
@@ -45,7 +46,7 @@ import {
   Role,
   DiaryTabVariant,
   CalendarIconFutureRange,
-  normalizeAiModel,
+  compatibleAiModelPreference,
 } from './types';
 import { sleep } from 'src/common/utils/crypto';
 import { CodeCoreService } from 'src/code-core/code-core.service';
@@ -122,6 +123,8 @@ type UserWithSubscriptionState = User & {
 
 @Injectable()
 export class UsersService {
+  private readonly settingsChanges = new Subject<number>();
+  readonly settingsChanged = this.settingsChanges.asObservable();
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,
@@ -297,7 +300,7 @@ export class UsersService {
       const settings = settingsRepository.create({
         lang,
         theme,
-        aiModel: normalizeAiModel(aiModel),
+        aiModel: compatibleAiModelPreference(aiModel),
         user: savedUser,
         platform,
         appVersion,
@@ -1289,7 +1292,7 @@ export class UsersService {
       return null;
     }
 
-    const normalizedAiModel = normalizeAiModel(settings.aiModel);
+    const normalizedAiModel = compatibleAiModelPreference(settings.aiModel);
     if (settings.aiModel !== normalizedAiModel) {
       settings.aiModel = normalizedAiModel;
       await repository.save({
@@ -1634,6 +1637,15 @@ export class UsersService {
 
   async updateUserSettings(
     userId: number,
+    patch: Partial<UserSettings> & { initializeThemeSelection?: boolean },
+  ): Promise<UserSettings | null> {
+    const saved = await this.persistUserSettings(userId, patch);
+    if (saved) this.settingsChanges.next(userId);
+    return saved;
+  }
+
+  private async persistUserSettings(
+    userId: number,
     updateUserSettingsDto: Partial<UserSettings> & {
       initializeThemeSelection?: boolean;
     },
@@ -1705,7 +1717,7 @@ export class UsersService {
       );
     }
     if ('aiModel' in safeSettingsUpdate) {
-      safeSettingsUpdate.aiModel = normalizeAiModel(safeSettingsUpdate.aiModel);
+      safeSettingsUpdate.aiModel = compatibleAiModelPreference(safeSettingsUpdate.aiModel);
     }
 
     if (
@@ -1724,7 +1736,6 @@ export class UsersService {
     const originalVariant = settings.onboardingVariant;
     const saved = Object.keys(safeSettingsUpdate).length
       ? await this.usersSettingsRepository.save({
-          ...settings,
           ...safeSettingsUpdate,
           // Persistence identity belongs to the authenticated owner's row.
           id: settings.id,
@@ -1757,6 +1768,7 @@ export class UsersService {
       });
     }
     return {
+      ...settings,
       ...saved,
       onboardingVariant: originalVariant,
       themeSelection: settings.themeSelection,

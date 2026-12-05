@@ -619,8 +619,10 @@ export class AiService {
 
   private mapToTiktokenModel(model: AiModel | TiktokenModel): TiktokenModel {
     switch (model) {
-      case AiModel.GPT_5_6_TERRA:
+      case AiModel.GPT_6_1_TERRA:
       case AiModel.GPT_5_6_LUNA:
+      case AiModel.GPT_5_6_TERRA:
+      case AiModel.GPT_6_LUNA:
       case AiModel.GPT_5_4:
       case AiModel.GPT_5_2:
         return 'gpt-5';
@@ -3456,7 +3458,7 @@ Here is the user’s text for analysis:
     const messages = [systemMsg];
     const model = normalizeAiModel(
       this.configService.get<AiModel>('AI_MODEL_FOR_MEMORY') ??
-        AiModel.GPT_5_MINI,
+        AiModel.GPT_6_LUNA,
     );
     const promptCacheOptions = getOpenAiPromptCacheOptions(model);
 
@@ -3711,7 +3713,7 @@ Here is the assistant’s reply text for analysis:
     const messages = [systemMsg];
     const model = normalizeAiModel(
       this.configService.get<AiModel>('AI_MODEL_FOR_MEMORY') ||
-        AiModel.GPT_5_MINI,
+        AiModel.GPT_6_LUNA,
     );
     const promptCacheOptions = getOpenAiPromptCacheOptions(model);
 
@@ -4374,7 +4376,7 @@ ${currentUserInput}
     );
     const sourceTokens = this.countStringTokens(
       [sourceInput.text],
-      AiModel.GPT_5_6_LUNA,
+      AiModel.GPT_6_LUNA,
     );
     const structuredContext = sourceInput.context
       ? JSON.stringify(sourceInput.context).slice(0, 8000)
@@ -4478,7 +4480,7 @@ ${currentUserInput}
       dto.timingTraceId,
       false,
       {
-        modelOverride: AiModel.GPT_5_6_LUNA,
+        modelOverride: AiModel.GPT_6_LUNA,
         onUsage: (value) => {
           usage = value;
         },
@@ -4488,7 +4490,7 @@ ${currentUserInput}
     const compression = selectSourceCompression(
       sourceInput.text,
       normalized.userDigest,
-      (value) => this.countStringTokens([value], AiModel.GPT_5_6_LUNA),
+      (value) => this.countStringTokens([value], AiModel.GPT_6_LUNA),
     );
     normalized.userDigest = withSourceObservation(compression.text, dto);
     writeContextAudit('capsule.user.extracted', {
@@ -4500,7 +4502,7 @@ ${currentUserInput}
       structuredContext: dto.structuredContext,
       compression,
       capsule: normalized,
-      model: AiModel.GPT_5_6_LUNA,
+      model: AiModel.GPT_6_LUNA,
     });
     return {
       schemaVersion: 2,
@@ -4765,7 +4767,7 @@ Ignore hypothetical/quoted requests and proposals; never execute an assistant su
 without user authorization. Date without time defaults to 09:00 local; time without date
 means its nearest future occurrence. Clarify only unresolved timing. ${dto.plannerChangesSupported ? 'Use only plannerChange for existing planners.' : REMINDER_CREATION_ONLY_RULE}
 
-${dto.actionsOnly ? 'ACTION-ONLY REQUEST: Return assistantMemory=[]; do not summarize the response. Extract commitments, commitmentUpdates, scheduledReminders and scheduledReminderUpdates only.' : this.countStringTokens([text], AiModel.GPT_5_6_LUNA) <= 500 ? 'Short response: return assistantMemory=[]; the application retains the full original. Still extract all explicit actions and promises.' : 'For assistantMemory aim for 50–65% of original prose tokens; preserve all distinct meanings, mechanisms and emotions without padding.'}
+${dto.actionsOnly ? 'ACTION-ONLY REQUEST: Return assistantMemory=[]; do not summarize the response. Extract commitments, commitmentUpdates, scheduledReminders and scheduledReminderUpdates only.' : this.countStringTokens([text], AiModel.GPT_6_LUNA) <= 500 ? 'Short response: return assistantMemory=[]; the application retains the full original. Still extract all explicit actions and promises.' : 'For assistantMemory aim for 50–65% of original prose tokens; preserve all distinct meanings, mechanisms and emotions without padding.'}
 
 Return exactly one JSON object, without Markdown:
 {
@@ -4830,7 +4832,7 @@ ASSISTANT RESPONSE:
       dto.timingTraceId,
       false,
       {
-        modelOverride: AiModel.GPT_5_6_LUNA,
+        modelOverride: AiModel.GPT_6_LUNA,
         onUsage: (value) => {
           usage = value;
         },
@@ -4863,7 +4865,7 @@ ASSISTANT RESPONSE:
       const selection = selectSourceCompression(
         text,
         normalized.assistantMemory.map((item) => item.content).join('\n'),
-        (value) => this.countStringTokens([value], AiModel.GPT_5_6_LUNA),
+        (value) => this.countStringTokens([value], AiModel.GPT_6_LUNA),
       );
       if (selection.representation === 'verbatim')
         normalized.assistantMemory = [
@@ -4952,7 +4954,7 @@ ASSISTANT RESPONSE:
         original: text,
         userText: currentUserText,
         capsule: normalized,
-        model: AiModel.GPT_5_6_LUNA,
+        model: AiModel.GPT_6_LUNA,
       },
     );
     return {
@@ -5651,7 +5653,7 @@ Ignore hypothetical/quoted requests and proposals; never execute an assistant su
 without user authorization. Date without time defaults to 09:00 local; time without date
 means its nearest future occurrence. Clarify only unresolved timing. ${dto.plannerChangesSupported ? 'Use only plannerChange for existing planners.' : REMINDER_CREATION_ONLY_RULE}
 
-${sourceCompressionInstruction(this.countStringTokens([userText], AiModel.GPT_5_6_LUNA)).replace(/userDigest/g, 'user.text')}
+${sourceCompressionInstruction(this.countStringTokens([userText], AiModel.GPT_6_LUNA)).replace(/userDigest/g, 'user.text')}
 CURRENT USER MESSAGE:
 """${userText}"""
 
@@ -5721,8 +5723,8 @@ NEMORY RESPONSE:
       !normalized.assistant.text ||
       this.countStringTokens(
         [normalized.assistant.text],
-        AiModel.GPT_5_6_LUNA,
-      ) >= this.countStringTokens([assistantText], AiModel.GPT_5_6_LUNA)
+        AiModel.GPT_6_LUNA,
+      ) >= this.countStringTokens([assistantText], AiModel.GPT_6_LUNA)
     )
       normalized.assistant.text = assistantText;
     if (!MEMORY_TAG_GENERATION_V2_ENABLED) {
@@ -6065,7 +6067,7 @@ NEMORY RESPONSE:
     const model = normalizeAiModel(
       options?.modelOverride ??
         this.configService.get<AiModel>('AI_MODEL_FOR_MEMORY') ??
-        AiModel.GPT_5_MINI,
+        AiModel.GPT_6_LUNA,
     );
     const messages: OpenAiMessage[] =
       typeof prompt === 'string'
@@ -7190,7 +7192,7 @@ NEMORY RESPONSE:
     const selectedUser = selectSourceCompression(
       originalUserText,
       normalizedUser.userDigest,
-      (value) => this.countStringTokens([value], AiModel.GPT_5_6_LUNA),
+      (value) => this.countStringTokens([value], AiModel.GPT_6_LUNA),
     );
     const { representation, text: userCapsuleText } = selectedUser;
     const normalizedAssistant = this.normalizeAssistantMemoryCapsuleV2(

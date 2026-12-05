@@ -41,8 +41,11 @@ import {
 export class MediaEstimateDto {
   @IsIn([
     AiModel.QWEN_3_8_MAX,
+    AiModel.QWEN_4_MAX,
     AiModel.GPT_5_6_TERRA,
+    AiModel.GPT_6_1_TERRA,
     AiModel.GPT_5_6_LUNA,
+    AiModel.GPT_6_LUNA,
     AiModel.CLAUDE_SONNET_5,
     AiModel.CLAUDE_SONNET_5_5,
   ])
@@ -56,8 +59,11 @@ export class MediaEstimateDto {
 export class MediaStatusDto {
   @IsIn([
     AiModel.QWEN_3_8_MAX,
+    AiModel.QWEN_4_MAX,
     AiModel.GPT_5_6_TERRA,
+    AiModel.GPT_6_1_TERRA,
     AiModel.GPT_5_6_LUNA,
+    AiModel.GPT_6_LUNA,
     AiModel.CLAUDE_SONNET_5,
     AiModel.CLAUDE_SONNET_5_5,
   ])
@@ -67,8 +73,11 @@ export class MediaUploadDto {
   @IsUUID() id!: string;
   @IsIn([
     AiModel.QWEN_3_8_MAX,
+    AiModel.QWEN_4_MAX,
     AiModel.GPT_5_6_TERRA,
+    AiModel.GPT_6_1_TERRA,
     AiModel.GPT_5_6_LUNA,
+    AiModel.GPT_6_LUNA,
     AiModel.CLAUDE_SONNET_5,
     AiModel.CLAUDE_SONNET_5_5,
   ])

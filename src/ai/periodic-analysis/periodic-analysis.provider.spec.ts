@@ -28,7 +28,7 @@ function execute(
 ) {
   return ai.executeResponse({
     userId: 1,
-    model: AiModel.GPT_5_6_TERRA,
+    model: AiModel.GPT_6_1_TERRA,
     mode: 'entry',
     messages,
     response: { format: 'json', stream: true, textField: 'text' },
@@ -90,7 +90,7 @@ describe('shared response execution', () => {
       ai.openai = { chat: { completions: { create } } };
       await ai.executeResponse({
         userId: 1,
-        model: AiModel.GPT_5_6_TERRA,
+        model: AiModel.GPT_6_1_TERRA,
         mode: 'entry',
         messages,
         response: { format: 'text', stream },
@@ -127,7 +127,7 @@ describe('shared response execution', () => {
       ai.openai = { chat: { completions: { create } } };
       await ai.executeResponse({
         userId: 1,
-        model: AiModel.GPT_5_6_LUNA,
+        model: AiModel.GPT_6_LUNA,
         mode: 'entry',
         messages,
         response: { format: 'json', stream: false },
@@ -220,7 +220,7 @@ describe('shared response execution', () => {
       }),
     );
   });
-  it.each([AiModel.GPT_5_6_TERRA, AiModel.GPT_5_6_LUNA])(
+  it.each([AiModel.GPT_6_1_TERRA, AiModel.GPT_6_LUNA])(
     'keeps explicit caching with medium reasoning for non-streaming %s',
     async (model) => {
       const ai = fixture();

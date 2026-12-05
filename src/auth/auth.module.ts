@@ -16,6 +16,7 @@ import { PlansModule } from 'src/plans/plans.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserSession } from './entities/user-session.entity';
 import { SessionsService } from './sessions.service';
+import { WebSettingsGateway } from './web-settings.gateway';
 import { SessionsController } from './sessions.controller';
 import { TabletLinkController } from './tablet-link.controller';
 import {
@@ -58,6 +59,7 @@ import { AiModule } from 'src/ai/ai.module';
     CodeCoreService,
     SessionsService,
     WebLinkInternalGuard,
+    WebSettingsGateway,
   ],
   controllers: [
     AuthController,

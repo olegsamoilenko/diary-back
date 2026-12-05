@@ -12,6 +12,7 @@ import {
   DEFAULT_AI_MODEL,
   AI_MODEL_STORAGE_VALUES,
   normalizeAiModel,
+  compatibleAiModelPreference,
 } from './settings';
 import { Role } from './role';
 import { AcquisitionSource } from './аcquisitionSource';
@@ -38,4 +39,5 @@ export {
   DEFAULT_AI_MODEL,
   AI_MODEL_STORAGE_VALUES,
   normalizeAiModel,
+  compatibleAiModelPreference,
 };

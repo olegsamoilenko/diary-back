@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { AiModel } from 'src/users/types';
+import { AiModel, normalizeAiModel } from 'src/users/types';
 import { getModelPriceCredits } from 'src/plans/types/credits';
 
 export const MEDIA_POLICY = {
@@ -28,12 +28,19 @@ export const MEDIA_POLICY = {
 // are prepared dimensions, below each model's own resizing threshold.
 const IMAGE_RULES = {
   [AiModel.QWEN_3_8_MAX]: { patchSize: 32, multiplier: 1, overheadTokens: 2 },
+  [AiModel.QWEN_4_MAX]: { patchSize: 32, multiplier: 1, overheadTokens: 2 },
   [AiModel.GPT_5_6_TERRA]: {
     patchSize: 32,
     multiplier: 1.2,
     overheadTokens: 0,
   },
+  [AiModel.GPT_6_1_TERRA]: {
+    patchSize: 32,
+    multiplier: 1.2,
+    overheadTokens: 0,
+  },
   [AiModel.GPT_5_6_LUNA]: { patchSize: 32, multiplier: 1.2, overheadTokens: 0 },
+  [AiModel.GPT_6_LUNA]: { patchSize: 32, multiplier: 1.2, overheadTokens: 0 },
   [AiModel.CLAUDE_SONNET_5]: {
     patchSize: 28,
     multiplier: 1,
@@ -57,12 +64,27 @@ const MODEL_MEDIA_LIMITS = {
     maxRequestBytes: null,
     contextTokens: 1_000_000,
   },
+  [AiModel.QWEN_4_MAX]: {
+    maxImages: 250,
+    maxRequestBytes: null,
+    contextTokens: 1_000_000,
+  },
   [AiModel.GPT_5_6_TERRA]: {
     maxImages: 1500,
     maxRequestBytes: 512 * 1024 * 1024,
     contextTokens: 1_050_000,
   },
+  [AiModel.GPT_6_1_TERRA]: {
+    maxImages: 1500,
+    maxRequestBytes: 512 * 1024 * 1024,
+    contextTokens: 1_050_000,
+  },
   [AiModel.GPT_5_6_LUNA]: {
+    maxImages: 1500,
+    maxRequestBytes: 512 * 1024 * 1024,
+    contextTokens: 1_050_000,
+  },
+  [AiModel.GPT_6_LUNA]: {
     maxImages: 1500,
     maxRequestBytes: 512 * 1024 * 1024,
     contextTokens: 1_050_000,
@@ -141,9 +163,9 @@ export function mediaPricingCatalog() {
       model,
       image,
       requestLimits: mediaRequestLimits(model as AiModel),
-      ...getModelPriceCredits(model as AiModel),
-      longContextThreshold: /^gpt-5\.6-/.test(model) ? 272000 : null,
-      longContextInputMultiplier: /^gpt-5\.6-/.test(model) ? 2 : 1,
+      ...getModelPriceCredits(normalizeAiModel(model)),
+      longContextThreshold: /^(?:gpt-5\.6-|gpt-6\.1-terra$|gpt-6-luna$)/.test(model) ? 272000 : null,
+      longContextInputMultiplier: /^(?:gpt-5\.6-|gpt-6\.1-terra$|gpt-6-luna$)/.test(model) ? 2 : 1,
     })),
   };
 }
@@ -214,7 +236,7 @@ export function estimateMedia(
   const transcriptionCredits = Math.ceil(
     (audioSeconds / 60) * MEDIA_POLICY.transcriptionCreditsPerMinuteEstimate,
   );
-  const price = getModelPriceCredits(model);
+  const price = getModelPriceCredits(normalizeAiModel(model));
   const tokens = imageTokens + transcriptTokens;
   return {
     approximate: true,

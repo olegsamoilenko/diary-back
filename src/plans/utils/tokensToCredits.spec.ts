@@ -13,6 +13,9 @@ describe('tokensToCredits', () => {
     ).toThrow('INVALID_WEB_SEARCH_USAGE');
   });
   it.each([
+    [AiModel.GPT_6_1_TERRA, 20, 60],
+    [AiModel.GPT_6_LUNA, 2, 6],
+    [AiModel.QWEN_4_MAX, 30, 54],
     [AiModel.GPT_5_6_TERRA, 40, 144],
     [AiModel.GPT_5_6_LUNA, 4, 15],
     [AiModel.QWEN_3_8_MAX, 40, 72],
@@ -29,6 +32,8 @@ describe('tokensToCredits', () => {
     },
   );
   it.each([
+    [AiModel.GPT_6_1_TERRA, 158, 50, 316, 75],
+    [AiModel.GPT_6_LUNA, 30, 5, 59, 8],
     [AiModel.GPT_5_6_TERRA, 585, 120, 1171, 180],
     [AiModel.GPT_5_6_LUNA, 59, 12, 118, 18],
   ])(
@@ -87,6 +92,9 @@ describe('tokensToCredits', () => {
     );
   });
   it('bills Qwen standard and cached input separately', () => {
+    expect(
+      tokensToCredits(AiModel.QWEN_4_MAX, 1_000_000, 100_000, 800_000, 100_000),
+    ).toEqual({ inputUsedCredits: 3975, outputUsedCredits: 4500 });
     expect(
       tokensToCredits(AiModel.QWEN_3_8_MAX, 1_000_000, 1_000_000, 800_000),
     ).toEqual({

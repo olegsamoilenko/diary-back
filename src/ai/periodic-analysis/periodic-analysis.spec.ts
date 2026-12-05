@@ -44,7 +44,7 @@ it.each(['day', 'week', 'month', 'year'] as const)(
     const service = Object.create(PeriodicAnalysisService.prototype);
     const request = service.responseRequest({
       userId: 1,
-      model: AiModel.GPT_5_6_LUNA,
+      model: AiModel.GPT_6_LUNA,
       messages: [{ role: 'system', content: 'Prompt' }],
       reportId: 'report',
       requestId: 'request',
@@ -92,7 +92,7 @@ function fixture() {
   };
   const users: any = {
     findById: jest.fn(async () => ({
-      settings: { aiModel: AiModel.GPT_5_6_TERRA, conversationLanguage: 'uk' },
+      settings: { aiModel: AiModel.GPT_6_1_TERRA, conversationLanguage: 'uk' },
     })),
   };
   const subscriptionUsage: any = {
@@ -111,7 +111,7 @@ it('refreshes current UI language for saved reports without rewriting history', 
   const f = fixture();
   f.users.findById.mockResolvedValue({
     settings: {
-      aiModel: AiModel.GPT_5_6_TERRA,
+      aiModel: AiModel.GPT_6_1_TERRA,
       conversationLanguage: 'uk',
       lang: 'uk',
     },
@@ -123,7 +123,7 @@ it('refreshes current UI language for saved reports without rewriting history', 
   const original = JSON.stringify(report);
   f.users.findById.mockResolvedValue({
     settings: {
-      aiModel: AiModel.GPT_5_6_TERRA,
+      aiModel: AiModel.GPT_6_1_TERRA,
       conversationLanguage: 'uk',
       lang: 'pl',
     },
@@ -273,9 +273,9 @@ describe('oversized period preparation', () => {
         ([call]: any[]) => call,
       );
       expect(calls.map((call) => call.model)).toEqual([
-        AiModel.GPT_5_6_LUNA,
-        AiModel.GPT_5_6_TERRA,
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
+        AiModel.GPT_6_1_TERRA,
+        AiModel.GPT_6_LUNA,
       ]);
       expect(calls[0].runtime.outputPurpose).toBe('period_context');
       expect(calls[0].accounting).toMatchObject({
@@ -358,7 +358,7 @@ it.each(['en', null])(
     expect(f.ai.executeResponse.mock.calls[0][0].responseLanguageBlock).toBe(
       'Language: uk',
     );
-    report.model = AiModel.QWEN_3_8_MAX;
+    report.model = AiModel.QWEN_4_MAX;
     const original = JSON.stringify(report);
     f.users.findById.mockResolvedValue({
       settings: { conversationLanguage: language },
@@ -422,7 +422,7 @@ describe('month-end fragments', () => {
     expect(result.credits).toBe(20);
     expect(f.ai.executeResponse).toHaveBeenCalledTimes(1);
     const call = f.ai.executeResponse.mock.calls[0][0];
-    expect(call.model).toBe(AiModel.GPT_5_6_LUNA);
+    expect(call.model).toBe(AiModel.GPT_6_LUNA);
     expect(call.accounting.operation).toBe(
       'generate_month_fragment_analysis_capsule',
     );
@@ -963,7 +963,7 @@ describe('separate month/year capsules', () => {
       const report = await f.service.generate(1, request);
       expect(f.ai.executeResponse).toHaveBeenCalledTimes(2);
       const capsuleCall = f.ai.executeResponse.mock.calls[1][0];
-      expect(capsuleCall.model).toBe(AiModel.GPT_5_6_LUNA);
+      expect(capsuleCall.model).toBe(AiModel.GPT_6_LUNA);
       expect(capsuleCall.accounting.tokenType).toBe(`${label}_capsule`);
       expect(capsuleCall.accounting.operation).toBe(
         `generate_${label}_analysis_capsule`,
@@ -997,7 +997,7 @@ describe('separate month/year capsules', () => {
       const estimated = fixture();
       await estimated.service.estimate(1, request);
       const lunaInputs = estimated.ai.countOpenAiTokens.mock.calls.filter(
-        (call: any[]) => call[1] === AiModel.GPT_5_6_LUNA,
+        (call: any[]) => call[1] === AiModel.GPT_6_LUNA,
       );
       expect(lunaInputs).toHaveLength(2); // Primary capsule plus at most one compression pass.
       expect(lunaInputs[0][0][0].content).toContain('Prepare a factual');
@@ -1403,7 +1403,7 @@ describe('weekly hierarchy and tier budgets', () => {
         cycleComplete: false,
       });
       expect(main.messages[0].content).toContain('Do not generate a capsule');
-      expect(luna.model).toBe(AiModel.GPT_5_6_LUNA);
+      expect(luna.model).toBe(AiModel.GPT_6_LUNA);
       expect(luna.accounting).toMatchObject({
         tokenType: 'weekly_capsule',
         operation: 'generate_weekly_analysis_capsule',
@@ -2534,7 +2534,7 @@ describe('source-only missing capsule recovery', () => {
     expect(result.credits).toBe(20);
     expect(f.ai.executeResponse).toHaveBeenCalledTimes(1);
     const call = f.ai.executeResponse.mock.calls[0][0];
-    expect(call.model).toBe(AiModel.GPT_5_6_LUNA);
+    expect(call.model).toBe(AiModel.GPT_6_LUNA);
     expect(call.accounting.tokenType).toBe('daily_capsule');
     expect(JSON.stringify(call.messages)).not.toContain('FORBIDDEN HISTORY');
     await expect(f.service.recoverCapsule(1, dto)).rejects.toThrow(

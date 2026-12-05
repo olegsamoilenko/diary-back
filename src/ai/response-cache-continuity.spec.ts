@@ -76,7 +76,7 @@ function fixture() {
       'Goals',
       question,
       requestTime,
-      AiModel.GPT_5_6_TERRA,
+      AiModel.GPT_6_1_TERRA,
       'calm',
       () => {},
       mode,

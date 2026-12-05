@@ -8,7 +8,7 @@ it.each([undefined, 2])(
     const service = Object.create(PeriodicAnalysisService.prototype);
     const request = service.responseRequest({
       userId: 1,
-      model: AiModel.GPT_5_6_TERRA,
+      model: AiModel.GPT_6_1_TERRA,
       messages: [{ role: 'system', content: 'Fixture' }],
       reportId: 'report',
       requestId: 'same-full-cycle',

@@ -15,15 +15,15 @@ import { dialogHistoryThreshold } from '../dialog-context/dialog-context.service
 describe('approved visible-response budgets', () => {
   it('preserves the context preparation allowance beyond response and capsule caps', () => {
     expect(
-      getResponseOutputTokenLimit('gpt-5.6-luna', 13817, 'period_context'),
+      getResponseOutputTokenLimit('gpt-6-luna', 13817, 'period_context'),
     ).toBe(13817);
     expect(
-      estimateResponseOutputTokens('gpt-5.6-luna', 13817, 'period_context'),
+      estimateResponseOutputTokens('gpt-6-luna', 13817, 'period_context'),
     ).toBe(13817);
     expect(
-      getResponseOutputTokenLimit('gpt-5.6-luna', 13817, 'period_capsule'),
+      getResponseOutputTokenLimit('gpt-6-luna', 13817, 'period_capsule'),
     ).toBe(8192);
-    expect(getResponseOutputTokenLimit('gpt-5.6-luna', 13817, 'response')).toBe(
+    expect(getResponseOutputTokenLimit('gpt-6-luna', 13817, 'response')).toBe(
       2048,
     );
   });
@@ -50,7 +50,7 @@ describe('approved visible-response budgets', () => {
       expect(getQwenReasoningOptions(budget).thinking_budget).toBe(expected);
       expect(
         estimateResponseOutputTokens(
-          'qwen3.8-max',
+          'qwen4-max',
           900,
           'tier_response',
           budget,
@@ -58,7 +58,7 @@ describe('approved visible-response budgets', () => {
       ).toBe(900 + Number(expected) + 256);
       expect(
         getResponseOutputTokenLimit(
-          'qwen3.8-max',
+          'qwen4-max',
           900,
           'tier_response',
           budget,
@@ -66,7 +66,7 @@ describe('approved visible-response budgets', () => {
       ).toBeUndefined();
     },
   );
-  it.each(['gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.2', 'qwen3.8-max'])(
+  it.each(['gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.2', 'qwen4-max'])(
     '%s has no tariff-derived API output cutoff',
     (model) => {
       for (const visible of [500, 800, 1200, 1800, 4500]) {
@@ -135,12 +135,12 @@ describe('approved visible-response budgets', () => {
     },
   );
   it.each([
-    ['gpt-5.6-terra', 8852],
-    ['gpt-5.6-luna', 8852],
+    ['gpt-6.1-terra', 8852],
+    ['gpt-6-luna', 8852],
     ['gpt-5.2', 8852],
     ['claude-sonnet-5', 8852],
     ['claude-sonnet-5-5', 8852],
-    ['qwen3.8-max', 5780],
+    ['qwen4-max', 5780],
     ['claude-opus-5', 4756],
   ])(
     'keeps 4500 visible tokens separate from the %s cost estimate',
@@ -152,8 +152,8 @@ describe('approved visible-response budgets', () => {
   );
   it('does not reinterpret existing capsule total budgets or legacy caller allowances', () => {
     expect(
-      getResponseOutputTokenLimit('gpt-5.6-luna', 5446, 'period_capsule'),
+      getResponseOutputTokenLimit('gpt-6-luna', 5446, 'period_capsule'),
     ).toBe(5446);
-    expect(getResponseOutputTokenLimit('gpt-5.6-terra', 2500)).toBe(2048);
+    expect(getResponseOutputTokenLimit('gpt-6.1-terra', 2500)).toBe(2048);
   });
 });

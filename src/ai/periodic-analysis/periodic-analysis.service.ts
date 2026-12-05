@@ -561,7 +561,7 @@ export class PeriodicAnalysisService {
     return {
       text,
       tokens: text
-        ? this.ai.countStringTokens([text], AiModel.GPT_5_6_LUNA)
+        ? this.ai.countStringTokens([text], AiModel.GPT_6_LUNA)
         : 0,
     };
   }
@@ -598,9 +598,9 @@ export class PeriodicAnalysisService {
       const preparation = this.contextCompression(messages, contextTokenLimit);
       const input = this.ai.countOpenAiTokens(
         preparation.messages,
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
       );
-      const prices = getModelPriceCredits(AiModel.GPT_5_6_LUNA, input);
+      const prices = getModelPriceCredits(AiModel.GPT_6_LUNA, input);
       estimatedMaxCredits +=
         Math.ceil((input * prices.inPer1M) / 1000000) +
         Math.ceil((preparation.outputLimit * prices.outPer1M) / 1000000);
@@ -609,10 +609,10 @@ export class PeriodicAnalysisService {
     const capsuleInput =
       this.ai.countOpenAiTokens(
         dailyCapsuleMessages(messages, '', evidence, capsulePolicy),
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
       ) + outputLimit;
     const capsuleRates = getModelPriceCredits(
-      AiModel.GPT_5_6_LUNA,
+      AiModel.GPT_6_LUNA,
       capsuleInput,
     );
     estimatedMaxCredits +=
@@ -627,11 +627,11 @@ export class PeriodicAnalysisService {
           evidence,
           capsulePolicy,
         ),
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
       ) +
       capsulePolicy.outputLimit +
       evidence.tokens;
-    const retryRates = getModelPriceCredits(AiModel.GPT_5_6_LUNA, retryInput);
+    const retryRates = getModelPriceCredits(AiModel.GPT_6_LUNA, retryInput);
     estimatedMaxCredits +=
       Math.ceil((retryInput * retryRates.inPer1M) / 1000000) +
       Math.ceil((capsulePolicy.outputLimit * retryRates.outPer1M) / 1000000);
@@ -657,7 +657,7 @@ export class PeriodicAnalysisService {
       ];
       const input = this.ai.countOpenAiTokens(
         dailyCapsuleMessages(messages, '', evidence, fragmentPolicy),
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
       );
       const retry =
         this.ai.countOpenAiTokens(
@@ -667,9 +667,9 @@ export class PeriodicAnalysisService {
             evidence,
             fragmentPolicy,
           ),
-          AiModel.GPT_5_6_LUNA,
+          AiModel.GPT_6_LUNA,
         ) + fragmentPolicy.outputLimit;
-      const prices = getModelPriceCredits(AiModel.GPT_5_6_LUNA, input);
+      const prices = getModelPriceCredits(AiModel.GPT_6_LUNA, input);
       estimatedMaxCredits += Math.ceil(
         ((input + retry) * prices.inPer1M +
           2 * fragmentPolicy.outputLimit * prices.outPer1M) /
@@ -726,7 +726,7 @@ export class PeriodicAnalysisService {
       });
       const compressed = await this.ai.executeResponse({
         userId,
-        model: AiModel.GPT_5_6_LUNA,
+        model: AiModel.GPT_6_LUNA,
         mode: 'entry',
         messages: compression.messages,
         response: { format: 'json', stream: false },
@@ -1185,7 +1185,7 @@ export class PeriodicAnalysisService {
       passes.push(pass);
       const compressed = await this.ai.executeResponse({
         userId,
-        model: AiModel.GPT_5_6_LUNA,
+        model: AiModel.GPT_6_LUNA,
         mode: 'entry',
         messages: capsulePrompt,
         response: { format: 'json', stream: false },
@@ -1233,12 +1233,12 @@ export class PeriodicAnalysisService {
           briefMemory,
           tokens: this.ai.countStringTokens(
             [briefMemory],
-            AiModel.GPT_5_6_LUNA,
+            AiModel.GPT_6_LUNA,
           ),
         });
       }
       const capsule = withDailySourceObservations(generatedCapsule, evidence);
-      const tokens = this.ai.countStringTokens([capsule], AiModel.GPT_5_6_LUNA);
+      const tokens = this.ai.countStringTokens([capsule], AiModel.GPT_6_LUNA);
       Object.assign(pass, {
         capsule,
         tokens,
@@ -1261,7 +1261,7 @@ export class PeriodicAnalysisService {
             : {}),
           tokens,
           sparseReason,
-          model: AiModel.GPT_5_6_LUNA,
+          model: AiModel.GPT_6_LUNA,
           attempt: attempts,
           ...(reductionPercent ? { reductionPercent } : {}),
         },
@@ -1288,7 +1288,7 @@ export class PeriodicAnalysisService {
       selectedPass = 1;
       originalTokens = selected.tokens;
       result.capsuleGeneration = {
-        model: AiModel.GPT_5_6_LUNA,
+        model: AiModel.GPT_6_LUNA,
         status: selected.size <= retryThreshold ? 'ready' : 'over_budget',
         tokens: selected.tokens,
         ...(selected.sparseReason
@@ -1341,7 +1341,7 @@ export class PeriodicAnalysisService {
           result.capsule = retry.capsule;
           selectedPass = 2;
           result.capsuleGeneration = {
-            model: AiModel.GPT_5_6_LUNA,
+            model: AiModel.GPT_6_LUNA,
             status: retry.size <= retryThreshold ? 'ready' : 'over_budget',
             tokens: retry.tokens,
             ...(retry.sparseReason ? { sparseReason: retry.sparseReason } : {}),
@@ -1354,7 +1354,7 @@ export class PeriodicAnalysisService {
         error instanceof Error ? error.message : 'Capsule generation failed';
       // Invalid/failed retry must not replace the first complete capsule with an empty value.
       result.capsuleGeneration ??= {
-        model: AiModel.GPT_5_6_LUNA,
+        model: AiModel.GPT_6_LUNA,
         status: 'failed',
         credits: capsuleCredits,
       };

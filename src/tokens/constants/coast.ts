@@ -6,6 +6,12 @@ export const COAST_TOKEN = (
   switch (model) {
     case AiModel.GPT_IMAGE_2_5_FLARE:
       return { input: 5, output: 30 };
+    case AiModel.QWEN_4_MAX:
+      return { input: 1.5, output: 4.5 };
+    case AiModel.GPT_6_1_TERRA:
+      return { input: 1, output: 5 };
+    case AiModel.GPT_6_LUNA:
+      return { input: 0.1, output: 0.5 };
     case AiModel.QWEN_3_8_MAX:
       return { input: 1.65, output: 4.951 };
     case AiModel.GPT_5_6_TERRA:

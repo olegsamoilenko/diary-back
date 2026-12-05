@@ -9,6 +9,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { Server } from 'socket.io';
 import { AuthenticatedSocket } from 'src/ai/types';
+import type { Subscription } from 'rxjs';
 
 @WebSocketGateway({
   cors: { origin: '*' },
@@ -16,6 +17,17 @@ import { AuthenticatedSocket } from 'src/ai/types';
 export class CommunityGateway implements OnGatewayConnection {
   @WebSocketServer()
   server: Server;
+  private changes?: Subscription;
+
+  afterInit(server: Server) {
+    this.changes = this.usersService.settingsChanged.subscribe((id) => {
+      server.to(`community:user:${id}`).emit('settings_changed');
+    });
+  }
+
+  onModuleDestroy() {
+    this.changes?.unsubscribe();
+  }
 
   constructor(
     private readonly jwtService: JwtService,
@@ -31,7 +43,8 @@ export class CommunityGateway implements OnGatewayConnection {
     );
     if (!user) return;
     void client.join('community');
-    void client.join(`community:user:${user.id}`);
+    await client.join(`community:user:${user.id}`);
+    client.emit('settings_changed');
   }
 
   emitCommunityUnreadChanged() {

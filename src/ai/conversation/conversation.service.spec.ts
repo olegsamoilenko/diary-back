@@ -176,7 +176,7 @@ describe('standalone conversation provider lifecycle', () => {
     const f = setup();
     f.users.findById.mockResolvedValue({
       settings: {
-        aiModel: AiModel.GPT_5_6_TERRA,
+        aiModel: AiModel.GPT_6_1_TERRA,
         lang: 'uk',
         conversationLanguage: 'en',
       },

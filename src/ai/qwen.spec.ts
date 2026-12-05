@@ -91,7 +91,7 @@ function fixture(shortReflection = true) {
         nowLocalText: '2026-09-03 15:00',
         locale: 'uk-UA',
       },
-      AiModel.QWEN_3_8_MAX,
+      AiModel.QWEN_4_MAX,
       'calm',
       onToken,
       mode,
@@ -127,7 +127,7 @@ describe('Qwen response integration', () => {
         );
         await f.service.executeResponse({
           userId: 42,
-          model: AiModel.QWEN_3_8_MAX,
+          model: AiModel.QWEN_4_MAX,
           mode: 'dialog',
           messages: [{ role: 'user', content: 'Synthetic question' }],
           response: { format: 'text', stream },
@@ -206,8 +206,8 @@ describe('Qwen response integration', () => {
       { role: 'user', content: 'Current task and question' },
     ];
     const result = await f.service.generateOpenAiChat(
-      AiModel.QWEN_3_8_MAX,
-      'qwen3.8-max',
+      AiModel.QWEN_4_MAX,
+      'qwen4-max',
       messages,
       'dialog',
       false,
@@ -239,7 +239,7 @@ describe('Qwen response integration', () => {
       expect(f.create).toHaveBeenCalledTimes(1);
       const request = f.create.mock.calls[0][0];
       expect(request).toMatchObject({
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         enable_thinking: true,
         thinking_budget: 768,
       });
@@ -281,13 +281,13 @@ describe('Qwen response integration', () => {
         total: 1100,
       });
       expect(result.usage.chargedCredits).toEqual({
-        input: 6,
-        output: 6,
-        total: 12,
+        input: 4,
+        output: 5,
+        total: 9,
       });
       expect(f.service.persistAiUsage).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: AiModel.QWEN_3_8_MAX,
+          model: AiModel.QWEN_4_MAX,
           inputTokens: 1000,
           cachedInputTokens: 800,
           outputTokens: 100,
@@ -327,8 +327,8 @@ describe('Qwen response integration', () => {
       ],
     } as never);
     const result = await f.service.generateOpenAiChat(
-      AiModel.QWEN_3_8_MAX,
-      'qwen3.8-max',
+      AiModel.QWEN_4_MAX,
+      'qwen4-max',
       [{ role: 'user', content: '😊😊😊' }],
       'entry',
       false,
@@ -354,8 +354,8 @@ describe('Qwen response integration', () => {
       })() as never,
     );
     const result = await f.service.streamOpenAiChat(
-      AiModel.QWEN_3_8_MAX,
-      'qwen3.8-max',
+      AiModel.QWEN_4_MAX,
+      'qwen4-max',
       [{ role: 'user', content: '😊😊😊' }],
       f.onToken,
       'dialog',
@@ -376,7 +376,7 @@ describe('Qwen configuration', () => {
     DASHSCOPE_API_KEY: 'synthetic-test-key',
     QWEN_BASE_URL:
       'https://ws-test.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/',
-    QWEN_MODEL: 'qwen3.8-max',
+    QWEN_MODEL: 'qwen4-max',
   };
   it('uses the regional endpoint and bounded requests', () => {
     expect(getQwenClientOptions(env)).toMatchObject({
@@ -385,6 +385,9 @@ describe('Qwen configuration', () => {
       timeout: 600000,
       maxRetries: 0,
     });
+    expect(getQwenClientOptions({ ...env, QWEN_MODEL: 'qwen3.8-max' })).toEqual(
+      getQwenClientOptions(env),
+    );
   });
   it('requires credentials without leaking their value', () => {
     expect(() => getQwenClientOptions({})).toThrow('Qwen is not configured');
@@ -402,7 +405,7 @@ describe('Qwen configuration', () => {
     ).toThrow('Singapore');
     expect(() =>
       getQwenClientOptions({ ...env, QWEN_MODEL: 'other-model' }),
-    ).toThrow('QWEN_MODEL=qwen3.8-max');
+    ).toThrow('QWEN_MODEL=qwen4-max');
   });
 });
 

@@ -220,7 +220,7 @@ async function run(
       PeriodicAnalysisService.prototype as any
     ).responseRequest({
       userId: 1,
-      model: AiModel.GPT_5_6_TERRA,
+      model: AiModel.GPT_6_1_TERRA,
       messages: [
         { role: 'system', content: 'Synthetic system' },
         { role: 'user', content: 'Synthetic day' },
@@ -244,7 +244,7 @@ async function run(
       '',
       'Synthetic entry',
       { timeZone: 'UTC', nowLocalText: '2026-09-19', locale: 'en' },
-      AiModel.GPT_5_6_TERRA,
+      AiModel.GPT_6_1_TERRA,
       '',
       () => {},
       dialog ? 'dialog' : 'entry',
@@ -334,7 +334,7 @@ describe('shared response access and billing contracts', () => {
       };
       const result = await f.ai.executeResponse({
         userId: 1,
-        model: AiModel.GPT_5_6_TERRA,
+        model: AiModel.GPT_6_1_TERRA,
         mode: 'dialog',
         messages: [{ role: 'user', content: 'Check current museum hours.' }],
         response: { stream: true, format: 'text' },
@@ -352,7 +352,7 @@ describe('shared response access and billing contracts', () => {
       expect(f.debit).toHaveBeenCalledTimes(3);
       expect(f.debit.mock.calls[1]).toEqual([
         1,
-        AiModel.GPT_5_6_LUNA,
+        AiModel.GPT_6_LUNA,
         1000,
         100,
         200,
@@ -418,7 +418,7 @@ describe('shared response access and billing contracts', () => {
       expect(f.provider).not.toHaveBeenCalled();
       expect(f.debit).toHaveBeenCalledWith(
         1,
-        AiModel.GPT_5_6_TERRA,
+        AiModel.GPT_6_1_TERRA,
         3000,
         100,
         1500,
@@ -428,7 +428,7 @@ describe('shared response access and billing contracts', () => {
       expect(f.ai.tokensService.addTokenUserHistory).toHaveBeenCalledTimes(1);
       if (runtime === SubscriptionRuntime.V2) {
         const cost = tokensToCredits(
-          AiModel.GPT_5_6_TERRA,
+          AiModel.GPT_6_1_TERRA,
           3000,
           100,
           1500,
@@ -444,7 +444,7 @@ describe('shared response access and billing contracts', () => {
       } else
         expect(f.plans.calculateCredits).toHaveBeenCalledWith(
           1,
-          AiModel.GPT_5_6_TERRA,
+          AiModel.GPT_6_1_TERRA,
           3000,
           100,
           1500,
@@ -527,7 +527,7 @@ describe('shared response access and billing contracts', () => {
       expect(f.wallet.debitWithManager).not.toHaveBeenCalled();
       expect(f.debit).toHaveBeenCalledWith(
         1,
-        AiModel.GPT_5_6_TERRA,
+        AiModel.GPT_6_1_TERRA,
         100000,
         1000,
         80000,
@@ -550,21 +550,21 @@ describe('shared response access and billing contracts', () => {
     '%s over %s authorizes mixed credits and charges plan first, wallet second',
     async (kind, transport) => {
       // Admission includes the larger reasoning allowance; actual charges still use provider usage.
-      const f = fixture(SubscriptionRuntime.V2, 300, 1000);
+      const f = fixture(SubscriptionRuntime.V2, 100, 1000);
       expect(await run(f, kind, transport)).toBe(true);
       const cost = tokensToCredits(
-        AiModel.GPT_5_6_TERRA,
+        AiModel.GPT_6_1_TERRA,
         100000,
         1000,
         80000,
         0,
       );
       const total = cost.inputUsedCredits + cost.outputUsedCredits;
-      expect(f.state.usedCredits).toBe(Math.min(300, total));
+      expect(f.state.usedCredits).toBe(Math.min(100, total));
       expect(f.wallet.debitWithManager).toHaveBeenCalledWith(
         expect.anything(),
         1,
-        Math.max(0, total - 300),
+        total - 100,
         expect.objectContaining({
           cycleId: kind.startsWith('period')
             ? 'period-request'
@@ -816,7 +816,7 @@ describe('source entry media consent', () => {
         '',
         'Current text',
         { timeZone: 'UTC', nowLocalText: '2026-09-23', locale: 'en' },
-        AiModel.GPT_5_6_TERRA,
+        AiModel.GPT_6_1_TERRA,
         '',
         () => {},
         mode,

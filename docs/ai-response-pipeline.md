@@ -1,3 +1,7 @@
+## Provider models and release order (5 December 2026)
+
+Text generation maps the existing Terra, Luna and Qwen preferences to GPT-6.1 Terra, GPT-6 Luna and Qwen4-Max. Historical usage retains the billed model and rate. Apply the backend enum migration and deploy the backend before releasing clients that send the new model IDs. Compare Ukrainian reflections, summaries and planner extraction on matched examples before rollout.
+
 ## Short AI reflection default — 28 November 2026
 
 Registration saves `shortAiReflectionEnabled: false` for new accounts. The

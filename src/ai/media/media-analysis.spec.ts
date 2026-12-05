@@ -366,7 +366,7 @@ describe('media pricing and preparation policy', () => {
       frameCount: 30,
       imageTokens: 10140,
       transcriptTokens: 1500,
-      totalCredits: 383,
+      totalCredits: 325,
     });
     expect(() =>
       estimateMedia(AiModel.QWEN_3_8_MAX, {
@@ -413,7 +413,7 @@ describe('media pricing and preparation policy', () => {
     expect(status.estimate).toMatchObject({
       frameCount: 12,
       imageTokens: 4056,
-      totalCredits: 82,
+      totalCredits: 61,
     });
     expect(f.transcriber.transcribe).not.toHaveBeenCalled();
     expect(f.repository.save).not.toHaveBeenCalled();
@@ -444,9 +444,9 @@ describe('media pricing and preparation policy', () => {
     expect(result[0].images).toHaveLength(30);
   });
   it.each([
-    [AiModel.QWEN_3_8_MAX, 770, 16],
-    [AiModel.GPT_5_6_TERRA, 922, 19],
-    [AiModel.GPT_5_6_LUNA, 922, 2],
+    [AiModel.QWEN_3_8_MAX, 770, 12],
+    [AiModel.GPT_5_6_TERRA, 922, 10],
+    [AiModel.GPT_5_6_LUNA, 922, 1],
     [AiModel.CLAUDE_SONNET_5, 1036, 21],
     [AiModel.CLAUDE_SONNET_5_5, 1036, 21],
   ])('estimates a 4:3 phone image for %s', (model, tokens, credits) => {
@@ -507,7 +507,7 @@ describe('media pricing and preparation policy', () => {
     expect(
       mediaPricingCatalog().models.find((m) => m.model === 'gpt-5.6-terra')
         ?.inPer1M,
-    ).toBe(20000);
+    ).toBe(10000);
     expect(tokensToCredits(AiModel.GPT_4O_MINI_TRANSCRIBE, 1000, 200)).toEqual({
       inputUsedCredits: 13,
       outputUsedCredits: 10,
