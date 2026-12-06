@@ -26,6 +26,23 @@ describe('feed display settings', () => {
       }),
     ).toThrow();
   });
+  it('validates planner values per section and permits independent edits', () => {
+    for (const [section, changes] of [
+      ['plannerVisibility', { note: false }],
+      ['plannerArchive', { months: 0 }],
+      [
+        'plannerAppearance',
+        { 'color.note': 'theme', 'background.task': 'rose', mode: 'custom' },
+      ],
+    ])
+      expect(parseFeedDisplay({ section, changes }).changes).toEqual(changes);
+    for (const [section, changes] of [
+      ['plannerVisibility', { unknown: false }],
+      ['plannerArchive', { months: -1 }],
+      ['plannerAppearance', { 'color.task': 'red' }],
+    ])
+      expect(() => parseFeedDisplay({ section, changes })).toThrow();
+  });
   it('rejects invalid sections, unsupported fields and non-boolean switches', () => {
     for (const value of [
       null,

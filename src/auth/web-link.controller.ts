@@ -269,6 +269,9 @@ export class WebLinkAuthController {
       todayCards: settings.todayCards,
       calendarCards: settings.calendarCards,
       entriesCards: settings.entriesCards,
+      plannerVisibility: settings.plannerVisibility,
+      plannerAppearance: settings.plannerAppearance,
+      plannerArchive: settings.plannerArchive,
       metricTracking: settings.metricTracking ?? null,
       checkinSettings: settings.checkinSettings ?? null,
     };
