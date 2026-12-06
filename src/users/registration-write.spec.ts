@@ -38,6 +38,39 @@ describe('Atomic registration write', () => {
     );
     expect(query.set).toHaveBeenCalledWith({ email: 'new@example.com' });
   });
+  it('confirms only the verified pending address without overwriting unrelated account fields', async () => {
+    const user = {
+      ...guest,
+      email: 'old@example.test',
+      newEmail: 'new@example.test',
+      password: 'verified-credential',
+    };
+    const update = jest.fn(async () => ({ affected: 1 }));
+    const next = jest.fn();
+    Object.assign(service, {
+      usersRepository: { update },
+      settingsChanges: { next },
+    });
+    await expect(service.confirmChangedEmail(user)).resolves.toMatchObject({
+      email: user.newEmail,
+      newEmail: null,
+      emailVerified: true,
+    });
+    expect(update).toHaveBeenCalledWith(
+      {
+        id: guest.id,
+        email: user.email,
+        newEmail: user.newEmail,
+        password: user.password,
+      },
+      { email: user.newEmail, newEmail: null, emailVerified: true },
+    );
+    expect(next).toHaveBeenCalledWith(guest.id);
+    update.mockResolvedValueOnce({ affected: 0 });
+    await expect(service.confirmChangedEmail(user)).rejects.toThrow();
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a concurrently registered or replaced profile', async () => {
     query.execute.mockResolvedValue({ affected: 0 });
     await expect(

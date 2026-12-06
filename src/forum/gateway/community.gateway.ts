@@ -23,6 +23,11 @@ export class CommunityGateway implements OnGatewayConnection {
     this.changes = this.usersService.settingsChanged.subscribe((id) => {
       server.to(`community:user:${id}`).emit('settings_changed');
     });
+    this.changes.add(
+      this.usersService.credentialsChanged.subscribe((id) => {
+        server.in(`community:user:${id}`).disconnectSockets(true);
+      }),
+    );
   }
 
   onModuleDestroy() {

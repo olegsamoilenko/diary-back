@@ -63,6 +63,10 @@ function harness() {
       );
       return row ? structuredClone(row) : null;
     },
+    findOneBy: async (where: { userId: number; deviceId: string }) =>
+      rows.find(
+        (r) => r.userId === where.userId && r.deviceId === where.deviceId,
+      ),
     create: (row: any) => row,
     save: async (row: any) => {
       rows = [
@@ -70,9 +74,12 @@ function harness() {
         structuredClone(row),
       ];
     },
-    delete: async () => {
+    delete: async (where: { userId: number; deviceId?: { value: string } }) => {
       if (failDelete) throw new Error('synthetic delete failure');
-      rows = [];
+      rows = rows.filter(
+        (row) =>
+          row.userId !== where.userId || row.deviceId === where.deviceId?.value,
+      );
     },
   };
   const manager = {
@@ -185,6 +192,7 @@ describe('NA-05 session credentials and released-client compatibility', () => {
     const payload = jwt.verify(pair.accessToken);
     expect(Object.keys(payload).sort()).toEqual([
       'credentialVersion',
+      'deviceId',
       'exp',
       'iat',
       'id',
@@ -194,6 +202,45 @@ describe('NA-05 session credentials and released-client compatibility', () => {
       id: 1,
       uuid: 'guest',
     });
+  });
+
+  it('keeps only the verified changing device and rejects a stale password change', async () => {
+    const h = harness();
+    h.user.password = 'old-hash';
+    const verified = { ...h.user };
+    const a = await h.sessions.issueTokens(h.user, 'A71');
+    const b = await h.sessions.issueTokens(h.user, 'Lenovo');
+    await h.sessions.issueTokens(h.user, 'web-browser');
+    const { deviceId } = await h.validate(a.accessToken);
+    expect(deviceId).toBe('A71');
+    await h.sessions.changePasswordAndRevokeOthers(
+      verified,
+      { password: 'new-hash' },
+      deviceId!,
+    );
+    expect(h.rows.map((r) => r.deviceId)).toEqual(['A71']);
+    await expect(h.validate(b.accessToken)).rejects.toThrow();
+    await expect(
+      h.sessions.refresh(1, 'Lenovo', b.refreshToken, Date.now(), ''),
+    ).rejects.toThrow();
+    const renewed = await h.sessions.refresh(
+      1,
+      'A71',
+      a.refreshToken,
+      Date.now(),
+      '',
+    );
+    expect(await h.validate(renewed.accessToken)).toMatchObject({
+      deviceId: 'A71',
+    });
+    await expect(
+      h.sessions.changePasswordAndRevokeOthers(
+        verified,
+        { password: 'stale' },
+        'A71',
+      ),
+    ).rejects.toThrow();
+    expect(h.user.password).toBe('new-hash');
   });
 
   it('accepts pre-deploy full JWTs and legacy unsigned refresh without logging a user out on deploy', async () => {

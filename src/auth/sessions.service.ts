@@ -7,7 +7,8 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, Not, Repository } from 'typeorm';
+import { Subject } from 'rxjs';
 import { JwtService } from '@nestjs/jwt';
 import { randomBytes, randomUUID } from 'crypto';
 import { User } from 'src/users/entities/user.entity';
@@ -36,6 +37,7 @@ function b64ToU8(b64: string): Uint8Array {
 
 @Injectable()
 export class SessionsService {
+  readonly credentialsChanged = new Subject<number>();
   constructor(
     private jwtService: JwtService,
     @InjectRepository(UserSession)
@@ -60,17 +62,24 @@ export class SessionsService {
       : DEFAULT_REFRESH_TOKEN_GRACE_MS;
   }
 
-  private async createTokenPair(user: User, nextRefreshToken?: string) {
+  private async createTokenPair(
+    user: User,
+    deviceId: string,
+    nextRefreshToken?: string,
+  ) {
     const expiresIn: number =
       this.configService.get('JWT_ACCESS_TOKEN_TTL') || 604800;
 
     const accessToken = await this.jwtService.signAsync(
-      userAccessClaims(
-        user,
-        this.configService.get<string>('JWT_SECRET') ??
-          process.env.JWT_SECRET ??
-          '',
-      ),
+      {
+        ...userAccessClaims(
+          user,
+          this.configService.get<string>('JWT_SECRET') ??
+            process.env.JWT_SECRET ??
+            '',
+        ),
+        deviceId,
+      },
       {
         expiresIn: Number(expiresIn),
       },
@@ -140,7 +149,7 @@ export class SessionsService {
         throw new UnauthorizedException('User credentials changed');
       }
       const { accessToken, refreshToken, refreshTokenHash } =
-        await this.createTokenPair(currentUser);
+        await this.createTokenPair(currentUser, finalDeviceId);
       const sessionsRepository = manager.getRepository(UserSession);
       let session = await sessionsRepository.findOne({
         where: { userId: user.id, deviceId: finalDeviceId },
@@ -190,6 +199,25 @@ export class SessionsService {
       await manager.getRepository(User).update({ id: userId }, { password });
       await manager.getRepository(UserSession).delete({ userId });
     });
+    this.credentialsChanged.next(userId);
+  }
+
+  async changePasswordAndRevokeOthers(
+    verified: User,
+    changes: { password: string; newEmail?: string | null },
+    deviceId: string,
+  ) {
+    await this.userSessionsRepository.manager.transaction(async (manager) => {
+      const user = await this.lockUser(manager, verified.id);
+      if (user.password !== verified.password || user.email !== verified.email)
+        throw new UnauthorizedException('User credentials changed');
+      const sessions = manager.getRepository(UserSession);
+      if (!(await sessions.findOneBy({ userId: user.id, deviceId })))
+        throw new UnauthorizedException('Session unavailable');
+      await manager.getRepository(User).update(user.id, changes);
+      await sessions.delete({ userId: user.id, deviceId: Not(deviceId) });
+    });
+    this.credentialsChanged.next(verified.id);
   }
 
   private verifySignatureOrThrow(
@@ -305,7 +333,7 @@ export class SessionsService {
       }
 
       const { accessToken, refreshToken, refreshTokenHash } =
-        await this.createTokenPair(user, nextRefreshToken);
+        await this.createTokenPair(user, deviceId, nextRefreshToken);
       const refreshTokenHistory = this.activeRefreshTokenHistory(
         session.refreshTokenHistory,
         now,

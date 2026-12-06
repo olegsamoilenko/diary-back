@@ -126,6 +126,9 @@ type UserWithSubscriptionState = User & {
 @Injectable()
 export class UsersService {
   private readonly settingsChanges = new Subject<number>();
+  get credentialsChanged() {
+    return this.sessionsService.credentialsChanged.asObservable();
+  }
   get settingsChanged() {
     return merge(
       this.settingsChanges,
@@ -1367,13 +1370,16 @@ export class UsersService {
   async changeUserAuthData(
     email: string,
     changeUserAuthDataDto: ChangeUserAuthDataDto,
+    deviceId?: string,
   ) {
     const { password, hash, ...rest } = changeUserAuthDataDto;
 
     const user = await this.verifyUser(email, password, hash);
-    const data: Partial<User> = {};
+    const data: Pick<Partial<User>, 'password' | 'newEmail'> = {};
 
     if (rest.newPassword) {
+      if (!deviceId)
+        throw new UnauthorizedException('Refresh the current session');
       data.password = await bcrypt.hash(rest.newPassword, 10);
     }
 
@@ -1397,7 +1403,10 @@ export class UsersService {
         status: st,
         code,
         retryAfterSec: ra,
-      } = await this.codeCore.send('email_change', { email: email });
+      } = await this.codeCore.send('email_change', {
+        email,
+        destination: rest.newEmail,
+      });
 
       if (st === 'COOLDOWN') {
         status = st;
@@ -1415,10 +1424,15 @@ export class UsersService {
       );
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const repo = this.usersRepository as any;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    await repo.update(user!.id, data);
+    if (data.password && deviceId) {
+      await this.sessionsService.changePasswordAndRevokeOthers(
+        user!,
+        { ...data, password: data.password },
+        deviceId,
+      );
+    } else {
+      await this.usersRepository.update(user!.id, data);
+    }
     const updatedUser = await this.usersRepository.findOne({
       where: { id: user!.id },
     });
@@ -1494,7 +1508,32 @@ export class UsersService {
         'REGISTRATION_ACCOUNT_ALREADY_REGISTERED',
       );
     }
+    if (data.isRegistered || data.emailVerified)
+      this.settingsChanges.next(guest.id);
     return (await this.findById(guest.id))!;
+  }
+
+  async confirmChangedEmail(user: User) {
+    if (!user.email || !user.newEmail)
+      throw new BadRequestException('No pending email change');
+    const result = await this.usersRepository.update(
+      {
+        id: user.id,
+        email: user.email,
+        newEmail: user.newEmail,
+        password: user.password ?? IsNull(),
+      },
+      { email: user.newEmail, newEmail: null, emailVerified: true },
+    );
+    if (result.affected !== 1)
+      throw new ConflictException('Email change is stale');
+    this.settingsChanges.next(user.id);
+    return {
+      ...user,
+      email: user.newEmail,
+      newEmail: null,
+      emailVerified: true,
+    };
   }
 
   async update(
@@ -1571,6 +1610,16 @@ export class UsersService {
           'User not found after update',
           'USER_NOT_FOUND_AFTER_UPDATE',
         );
+      }
+
+      if (
+        (rest.name !== undefined && rest.name !== user.name) ||
+        (rest.emailVerified &&
+          (rest.email !== user.email || !user.emailVerified)) ||
+        (rest.isRegistered !== undefined &&
+          rest.isRegistered !== user.isRegistered)
+      ) {
+        this.settingsChanges.next(user.id);
       }
 
       if ('usesWithoutSubscription' in rest) {

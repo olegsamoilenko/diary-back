@@ -188,6 +188,31 @@ describe('web device authentication', () => {
     await expect(api.session({ token: sent.grant })).rejects.toThrow(
       UnauthorizedException,
     );
+    const registered = {
+      ...user,
+      password: 'first-password',
+      email: 'guest@example.test',
+      emailVerified: false,
+      isRegistered: false,
+    };
+    users.findById.mockResolvedValue(
+      registered as Awaited<ReturnType<UsersService['findById']>>,
+    );
+    users.getUserSettings.mockResolvedValue(
+      {} as Awaited<ReturnType<UsersService['getUserSettings']>>,
+    );
+    expect((await api.settings({ token })).profile.email).toBeNull();
+    users.findById.mockResolvedValue({
+      ...registered,
+      emailVerified: true,
+      isRegistered: true,
+    } as Awaited<ReturnType<UsersService['findById']>>);
+    expect((await api.settings({ token })).profile).toMatchObject({
+      email: registered.email,
+      isRegistered: true,
+    });
+    devices.exist.mockResolvedValueOnce(false);
+    await expect(api.session({ token })).rejects.toThrow(UnauthorizedException);
     await api.logout({ token });
     expect(devices.delete).toHaveBeenCalledWith({ userId: user.id, deviceId });
     devices.exist.mockResolvedValueOnce(false);

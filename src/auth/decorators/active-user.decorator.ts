@@ -6,6 +6,10 @@ export type ActiveUserDataT = {
   uuid: string;
   name: string;
   email: string;
+  deviceId?: string;
+  accountProfile?: ReturnType<
+    typeof import('../../users/account-profile').accountProfile
+  >;
 };
 export const ActiveUserData = createParamDecorator(
   (field: keyof ActiveUserDataT | undefined, ctx: ExecutionContext) => {

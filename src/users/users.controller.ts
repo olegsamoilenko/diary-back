@@ -290,12 +290,20 @@ export class UsersController {
 
   @UseGuards(AuthGuard('jwt'))
   @Get('settings')
-  getAccountSettings(
+  async getAccountSettings(
     @ActiveUserData() user: ActiveUserDataT,
     @Query('aiPrefsVersion') version?: string,
+    @Query('includeProfile') includeProfile?: string,
   ) {
-    if (version !== undefined)
-      return this.usersService.getLiveAccountSettings(user.id, Number(version));
+    if (version !== undefined) {
+      const settings = await this.usersService.getLiveAccountSettings(
+        user.id,
+        Number(version),
+      );
+      return includeProfile === '1'
+        ? { ...settings, profile: user.accountProfile }
+        : settings;
+    }
     return this.usersService.getUserSettings(user.id);
   }
 
@@ -333,6 +341,7 @@ export class UsersController {
     return await this.usersService.changeUserAuthData(
       user.email,
       changeAuthDataDto,
+      user.deviceId,
     );
   }
 

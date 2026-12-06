@@ -7,6 +7,7 @@ export type UserAccessClaims = {
   id: number;
   uuid: string;
   credentialVersion?: string;
+  deviceId?: string;
   password?: string | null; // Read-only compatibility with already issued JWTs.
 };
 

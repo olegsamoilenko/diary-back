@@ -77,6 +77,22 @@ one legitimate login may still be necessary. Local identity/settings are not
 deleted by refresh failure. Uninstall/OS deletion of SecureStore is outside this
 mechanism; anonymous recovery still requires the saved guest identity and key.
 
+## Profile synchronization and password changes
+
+Clients receiving `settings_changed` can request `/users/settings` with
+`aiPrefsVersion` and `includeProfile=1`. The response adds the user's name,
+registration state, sign-in provider and verified email. Browser sessions read
+the same profile from their authenticated settings response. Existing mobile
+clients keep their original settings contract.
+
+A password change locks the user row, checks the previously verified password
+hash and keeps the device named in the signed access token. Clients presenting
+an older token without a device claim receive 401 before any write and can
+refresh and retry. Other devices lose their refresh sessions. All existing
+access tokens become stale. The originating device can refresh with its
+existing session. Password reset revokes every device. A browser paired as a
+guest with the updated backend can stay connected through email registration.
+
 ## Verification
 
 Backend session/auth tests cover existing grace behavior, row locking, expired and

@@ -2,6 +2,7 @@ import { Inject, Injectable, forwardRef } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UsersService } from '../../users/users.service';
+import { accountProfile } from '../../users/account-profile';
 import {
   assertCurrentUserAccess,
   UserAccessClaims,
@@ -40,6 +41,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       uuid: user.uuid,
       hash: user.hash,
       name: user.name,
+      deviceId: payload.deviceId,
+      accountProfile: accountProfile(user),
     };
   }
 }

@@ -22,6 +22,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
+import { accountProfile } from '../users/account-profile';
 import { TimeFormat } from '../users/types';
 import { AiPreferencesService } from '../ai/ai-preferences.service';
 import { parseToneStyle, webToneStyle } from '../ai/web-tone-style';
@@ -41,7 +42,11 @@ const uuid =
 const grantAudience = 'nemory-web-approval';
 const sessionAudience = 'nemory-web-session';
 type Approval = { subject: UserAccessClaims; requestId: string };
-type WebSession = { subject: UserAccessClaims; deviceId: string };
+type WebSession = {
+  subject: UserAccessClaims;
+  deviceId: string;
+  pairedAsGuest?: boolean;
+};
 
 export async function resolveWebSession(
   token: unknown,
@@ -61,10 +66,23 @@ export async function resolveWebSession(
     throw new UnauthorizedException();
   }
   const user = await users.findById(session.subject.id);
-  assertCurrentUserAccess(session.subject, user, process.env.JWT_SECRET ?? '');
+  if (!user) throw new UnauthorizedException();
+  // Guest registration sets the first password. A later password change or
+  // reset deletes this browser's session row, checked below.
+  const identity =
+    session.pairedAsGuest && user.email ? { ...user, password: null } : user;
+  assertCurrentUserAccess(
+    session.subject,
+    identity,
+    process.env.JWT_SECRET ?? '',
+  );
   const where = { userId: user.id, deviceId: session.deviceId };
   if (!(await devices.exist({ where }))) throw new UnauthorizedException();
-  return { where, profile: { id: user.id, name: user.name } };
+  return {
+    where,
+    profile: { id: user.id, name: user.name },
+    account: accountProfile(user),
+  };
 }
 
 function serviceKey() {
@@ -177,7 +195,11 @@ export class WebLinkAuthController {
     const deviceId = 'web-' + randomUUID();
     await this.sessions.issueTokens(user, deviceId, null, 'Nemory Web');
     const token = await this.jwt.signAsync(
-      { subject: approval.subject, deviceId },
+      {
+        subject: approval.subject,
+        deviceId,
+        pairedAsGuest: !user.isRegistered && !user.password,
+      },
       { algorithm: 'HS256', audience: sessionAudience, expiresIn: '30d' },
     );
     return { token, profile: { id: user.id, name: user.name } };
@@ -193,7 +215,7 @@ export class WebLinkAuthController {
   async settings(
     @Body() body: { token?: string; patch?: Record<string, unknown> },
   ) {
-    const { profile } = await this.resolve(body?.token);
+    const { profile, account } = await this.resolve(body?.token);
     const patch = body.patch;
     let toneStyle: ReturnType<typeof webToneStyle> | undefined;
     if (patch && Object.hasOwn(patch, 'toneAndStyle')) {
@@ -283,6 +305,7 @@ export class WebLinkAuthController {
     if (!settings) throw new GoneException();
     return {
       owner: profile.id,
+      profile: account,
       themeSelection: settings.themeSelection,
       theme: settings.theme,
       timeFormat: settings.timeFormat,

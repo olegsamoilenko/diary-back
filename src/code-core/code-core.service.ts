@@ -45,7 +45,7 @@ if tries <= 0 then
   return 'ATTEMPTS_EXCEEDED'
 end
 
-if code == ARGV[1] then
+if code == ARGV[1] or code == ARGV[3] then
   redis.call('DEL', KEYS[1]); redis.call('DEL', KEYS[2]);
   return 'OK'
 else
@@ -80,9 +80,15 @@ export class CodeCoreService {
     };
   }
 
+  private codeDigest(code: string, destination?: string | null) {
+    return destination
+      ? 'mail:' + hmac(JSON.stringify([destination.trim().toLowerCase(), code]))
+      : hmac(code);
+  }
+
   async send(
     purpose: Purpose,
-    subject: { email: string },
+    subject: { email: string; destination?: string | null },
   ): Promise<SendResult & { code?: string; retryAfterSec?: number }> {
     const policy = POLICIES[purpose];
     const subj = this.subjectKey(subject);
@@ -107,7 +113,7 @@ export class CodeCoreService {
     }
 
     const code = genCode();
-    const codeHash = hmac(code);
+    const codeHash = this.codeDigest(code, subject.destination);
     await this.redis.eval(
       ROTATE_LUA,
       3,
@@ -125,7 +131,7 @@ export class CodeCoreService {
 
   async verify(
     purpose: Purpose,
-    subject: { email: string },
+    subject: { email: string; destination?: string | null },
     code: string,
   ): Promise<VerifyResult> {
     const subj = this.subjectKey(subject);
@@ -137,8 +143,10 @@ export class CodeCoreService {
       codeKey,
       triesKey,
       exceededKey,
-      hmac(code),
+      this.codeDigest(code, subject.destination),
       String(ATTEMPTS_EXCEEDED_TTL_SEC),
+      // Unprefixed challenges issued immediately before deploy keep their TTL.
+      subject.destination ? hmac(code) : '',
     );
 
     if (res === 'OK') return { status: 'OK' };

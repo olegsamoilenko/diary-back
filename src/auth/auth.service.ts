@@ -152,7 +152,15 @@ export class AuthService {
     userAgent?: string | null,
     ip?: string | null,
   ) {
-    const v = await this.codeCore.verify(type, { email }, code);
+    const pending =
+      type === 'email_change'
+        ? await this.usersService.findByEmail(email)
+        : null;
+    const v = await this.codeCore.verify(
+      type,
+      { email, destination: pending?.newEmail },
+      code,
+    );
     if (v.status !== 'OK') {
       const msg =
         v.status === 'EXPIRED_CODE'
@@ -163,7 +171,10 @@ export class AuthService {
       throwError(HttpStatus.BAD_REQUEST, 'Invalid code', msg, v.status);
     }
 
-    const user = await this.usersService.findByEmail(email);
+    const user =
+      type === 'email_change'
+        ? pending
+        : await this.usersService.findByEmail(email);
     if (!user) {
       throwError(
         HttpStatus.NOT_FOUND,
@@ -173,23 +184,17 @@ export class AuthService {
       );
     }
 
-    if (type === 'register_email') {
-      await this.usersService.updateRegistrationGuest(user, {
-        emailVerified: true,
-        isRegistered: true,
-        isLogged: true,
-      });
-    } else {
-      user.email = user.newEmail;
-      user.newEmail = null;
-      user.emailVerified = true;
-      await this.usersService.update(user.uuid, user);
-    }
-
-    const updatedUser = await this.usersService.findById(user.id);
+    const updatedUser =
+      type === 'register_email'
+        ? await this.usersService.updateRegistrationGuest(user, {
+            emailVerified: true,
+            isRegistered: true,
+            isLogged: true,
+          })
+        : await this.usersService.confirmChangedEmail(user);
 
     const tokens = await this.sessionsService.issueTokens(
-      updatedUser!,
+      updatedUser,
       deviceId,
       devicePubKey,
       userAgent ?? null,
@@ -235,7 +240,10 @@ export class AuthService {
 
     const { status, code, retryAfterSec } = await this.codeCore.send(
       type === 'register' ? 'register_email' : 'email_change',
-      { email: user.email as string },
+      {
+        email: user.email as string,
+        destination: type === 'newEmail' ? user.newEmail : null,
+      },
     );
     if (status === 'COOLDOWN') return { status, retryAfterSec };
 

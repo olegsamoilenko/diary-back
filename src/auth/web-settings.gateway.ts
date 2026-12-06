@@ -48,6 +48,13 @@ export class WebSettingsGateway {
     this.changes = this.users.settingsChanged.subscribe((id) =>
       namespace.to(String(id)).emit('settings_changed'),
     );
+    this.changes.add(
+      this.users.credentialsChanged.subscribe((id) => {
+        const room = namespace.to(String(id));
+        room.emit('settings_changed');
+        room.disconnectSockets(true);
+      }),
+    );
   }
   async handleConnection(
     client: Socket<never, SettingsEvents, never, SessionData>,
