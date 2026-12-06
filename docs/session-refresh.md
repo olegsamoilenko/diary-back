@@ -79,6 +79,10 @@ mechanism; anonymous recovery still requires the saved guest identity and key.
 
 ## Profile synchronization and password changes
 
+Signing in to an existing account switches only the initiating device. The
+previous guest may own a diary used by other paired devices and browsers.
+Its account and those sessions survive both password and Google sign-in.
+
 Clients receiving `settings_changed` can request `/users/settings` with
 `aiPrefsVersion` and `includeProfile=1`. The response adds the user's name,
 registration state, sign-in provider and verified email. Browser sessions read

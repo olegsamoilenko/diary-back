@@ -318,10 +318,6 @@ export class AuthService {
       );
     }
 
-    if (user.uuid !== loginDTO.uuid) {
-      await this.usersService.deleteAnonymousUserByUuid(loginDTO.uuid);
-    }
-
     await this.usersService.update(user.uuid, {
       hash: user.hash,
       isLogged: true,
@@ -529,10 +525,6 @@ export class AuthService {
     const existUser = await this.usersService.findByEmail(payload.email);
 
     if (existUser && existUser.oauthProviderId === payload.sub) {
-      if (existUser.uuid !== uuid) {
-        await this.usersService.deleteAnonymousUserByUuid(uuid);
-      }
-
       const { user: updatedUser } = await this.usersService.update(
         existUser.uuid,
         {

@@ -49,7 +49,7 @@ describe('AuthService subscription login flow', () => {
     );
   });
 
-  it('login uses guarded anonymous cleanup when switching from another local uuid', async () => {
+  it('password login on one device preserves the previous guest account', async () => {
     const hashedPassword = await bcrypt.hash('Password1!', 10);
     const loginUser = {
       id: 200,
@@ -92,9 +92,7 @@ describe('AuthService subscription login flow', () => {
     );
 
     expect(usersService.deleteUserByUuid).not.toHaveBeenCalled();
-    expect(usersService.deleteAnonymousUserByUuid).toHaveBeenCalledWith(
-      'current-user-uuid',
-    );
+    expect(usersService.deleteAnonymousUserByUuid).not.toHaveBeenCalled();
     expect(result).toEqual({
       accessToken: 'access',
       refreshToken: 'refresh',
@@ -106,7 +104,7 @@ describe('AuthService subscription login flow', () => {
     });
   });
 
-  it('signInWithGoogle uses guarded anonymous cleanup before logging into an existing Google user', async () => {
+  it('Google login on one device preserves the previous guest account', async () => {
     const existingGoogleUser = {
       id: 200,
       uuid: 'existing-google-uuid',
@@ -146,9 +144,7 @@ describe('AuthService subscription login flow', () => {
     );
 
     expect(usersService.deleteUserByUuid).not.toHaveBeenCalled();
-    expect(usersService.deleteAnonymousUserByUuid).toHaveBeenCalledWith(
-      'current-user-uuid',
-    );
+    expect(usersService.deleteAnonymousUserByUuid).not.toHaveBeenCalled();
     expect(usersService.update).toHaveBeenCalledWith('existing-google-uuid', {
       hash: 'existing-hash',
       isLogged: true,
