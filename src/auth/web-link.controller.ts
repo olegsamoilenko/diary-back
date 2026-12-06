@@ -272,6 +272,7 @@ export class WebLinkAuthController {
       plannerVisibility: settings.plannerVisibility,
       plannerAppearance: settings.plannerAppearance,
       plannerArchive: settings.plannerArchive,
+      navigationTabs: settings.navigationTabs,
       metricTracking: settings.metricTracking ?? null,
       checkinSettings: settings.checkinSettings ?? null,
     };

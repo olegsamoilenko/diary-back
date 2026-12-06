@@ -71,6 +71,9 @@ export class UserSettings {
   @Column({ type: 'jsonb', nullable: true })
   plannerArchive?: { months?: number } | null;
 
+  @Column({ type: 'jsonb', nullable: true })
+  navigationTabs?: Record<string, boolean | string[]> | null;
+
   @Column({ type: 'varchar', length: 255, default: TimeFormat['12_H'] })
   timeFormat: TimeFormat;
 

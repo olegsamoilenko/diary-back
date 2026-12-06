@@ -43,6 +43,33 @@ describe('feed display settings', () => {
     ])
       expect(() => parseFeedDisplay({ section, changes })).toThrow();
   });
+  it('accepts a tab permutation and prevents hiding settings or storing a broken order', () => {
+    const order = [
+      'settings',
+      'entries',
+      'calendar',
+      'goals',
+      'progress',
+      'conversations',
+      'community',
+      'images',
+      'today',
+    ];
+    const parse = (changes: unknown) =>
+      parseFeedDisplay({ section: 'navigationTabs', changes });
+    expect(parse({ order, images: false }).changes).toEqual({
+      order,
+      images: false,
+    });
+    for (const changes of [
+      { settings: false },
+      { order: order.slice(1) },
+      { order: order.map(() => 'today') },
+      { unknown: true },
+    ]) {
+      expect(() => parse(changes)).toThrow();
+    }
+  });
   it('rejects invalid sections, unsupported fields and non-boolean switches', () => {
     for (const value of [
       null,

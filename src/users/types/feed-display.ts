@@ -37,6 +37,17 @@ const tones = [
   'periwinkle',
   'mauve',
 ];
+const tabs = [
+  'today',
+  'entries',
+  'calendar',
+  'goals',
+  'progress',
+  'conversations',
+  'community',
+  'images',
+  'settings',
+];
 const fields = {
   plannerVisibility: plannerKinds,
   todayCards: [
@@ -51,8 +62,24 @@ const fields = {
   entriesCards: ['showCheckins'],
 };
 
-type Section = keyof typeof fields | 'plannerAppearance' | 'plannerArchive';
+type Section =
+  | keyof typeof fields
+  | 'plannerAppearance'
+  | 'plannerArchive'
+  | 'navigationTabs';
 function valid(section: Section, key: string, value: unknown) {
+  if (section === 'navigationTabs') {
+    if (key === 'order')
+      return (
+        Array.isArray(value) &&
+        value.length === tabs.length &&
+        new Set(value).size === tabs.length &&
+        value.every((id) => typeof id === 'string' && tabs.includes(id))
+      );
+    return (
+      tabs.includes(key) && key !== 'settings' && typeof value === 'boolean'
+    );
+  }
   if (section === 'plannerArchive')
     return (
       key === 'months' &&
@@ -79,7 +106,7 @@ function valid(section: Section, key: string, value: unknown) {
 function flags(
   value: unknown,
   section: Section,
-): Record<string, boolean | string | number> {
+): Record<string, boolean | string | number | string[]> {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -88,7 +115,7 @@ function flags(
   ) {
     throw new BadRequestException('Invalid feed display flags');
   }
-  return value as Record<string, boolean | string | number>;
+  return value as Record<string, boolean | string | number | string[]>;
 }
 
 export function parseFeedDisplay(value: unknown) {
@@ -101,7 +128,8 @@ export function parseFeedDisplay(value: unknown) {
       value.section !== 'entriesCards' &&
       value.section !== 'plannerVisibility' &&
       value.section !== 'plannerAppearance' &&
-      value.section !== 'plannerArchive') ||
+      value.section !== 'plannerArchive' &&
+      value.section !== 'navigationTabs') ||
     !('changes' in value)
   ) {
     throw new BadRequestException('Invalid feed display update');
