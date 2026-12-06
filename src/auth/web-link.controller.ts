@@ -268,6 +268,7 @@ export class WebLinkAuthController {
       timeFormat: settings.timeFormat,
       todayCards: settings.todayCards,
       calendarCards: settings.calendarCards,
+      entriesCards: settings.entriesCards,
       metricTracking: settings.metricTracking ?? null,
       checkinSettings: settings.checkinSettings ?? null,
     };

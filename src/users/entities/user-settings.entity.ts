@@ -59,6 +59,9 @@ export class UserSettings {
   @Column({ type: 'jsonb', nullable: true })
   calendarCards?: Record<string, boolean> | null;
 
+  @Column({ type: 'jsonb', nullable: true })
+  entriesCards?: Record<string, boolean> | null;
+
   @Column({ type: 'varchar', length: 255, default: TimeFormat['12_H'] })
   timeFormat: TimeFormat;
 

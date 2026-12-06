@@ -4,6 +4,12 @@ import { parseFeedDisplay } from './feed-display';
 describe('feed display settings', () => {
   it('accepts independent filters and restricts scrolling to calendar', () => {
     expect(
+      parseFeedDisplay({
+        section: 'entriesCards',
+        changes: { showCheckins: false },
+      }).changes,
+    ).toEqual({ showCheckins: false });
+    expect(
       parseFeedDisplay({ section: 'todayCards', changes: { tasks: false } })
         .changes,
     ).toEqual({ tasks: false });

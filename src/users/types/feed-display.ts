@@ -18,6 +18,7 @@ const fields = {
     'summary',
   ],
   calendarCards: [...shared, 'collapseWeekOnScroll'],
+  entriesCards: ['showCheckins'],
 };
 
 function flags(value: unknown, allowed: string[]): Record<string, boolean> {
@@ -39,7 +40,9 @@ export function parseFeedDisplay(value: unknown) {
     !value ||
     typeof value !== 'object' ||
     !('section' in value) ||
-    (value.section !== 'todayCards' && value.section !== 'calendarCards') ||
+    (value.section !== 'todayCards' &&
+      value.section !== 'calendarCards' &&
+      value.section !== 'entriesCards') ||
     !('changes' in value)
   ) {
     throw new BadRequestException('Invalid feed display update');
