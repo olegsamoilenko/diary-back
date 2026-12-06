@@ -53,6 +53,11 @@ function harness() {
     },
     getRepository: (entity: any) => ({
       create: (value: any) => ({ ...value }),
+      findOneOrFail: async ({ where }: any) => {
+        const row = rows(entity).find((item) => matches(item, where));
+        if (!row) throw new Error('missing row');
+        return row;
+      },
       findOne: async ({ where }: any) =>
         rows(entity).find((row) => matches(row, where)) ?? null,
       find: async () =>

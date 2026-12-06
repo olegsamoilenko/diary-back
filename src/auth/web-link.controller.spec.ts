@@ -10,6 +10,8 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { UnauthorizedException } from '@nestjs/common';
 import { Repository } from 'typeorm';
+import { AiPreferencesService } from '../ai/ai-preferences.service';
+import { DEFAULT_AI_PREFERENCES } from '../ai/ai-preferences.defaults';
 import { UserSession } from './entities/user-session.entity';
 import { UsersService } from '../users/users.service';
 import { SessionsService } from './sessions.service';
@@ -38,11 +40,16 @@ describe('web device authentication', () => {
     delete: jest.fn(),
   };
   const sessions = { issueTokens: jest.fn() };
+  const preferences = {
+    getForUser: jest.fn<AiPreferencesService['getForUser']>(),
+    patchForUser: jest.fn<AiPreferencesService['patchForUser']>(),
+  };
   const api = new WebLinkAuthController(
     jwt,
     users as unknown as UsersService,
     sessions as unknown as SessionsService,
     devices as unknown as Repository<UserSession>,
+    preferences as unknown as AiPreferencesService,
   );
   beforeEach(() => {
     jest.resetAllMocks();
@@ -53,6 +60,11 @@ describe('web device authentication', () => {
       user as Awaited<ReturnType<UsersService['findById']>>,
     );
     devices.exist.mockResolvedValue(true);
+    preferences.getForUser.mockResolvedValue({
+      prefsJson: DEFAULT_AI_PREFERENCES,
+      rowVersion: 1,
+      updatedAt: new Date().toISOString(),
+    });
   });
   afterEach(() => {
     jest.restoreAllMocks();
@@ -79,6 +91,36 @@ describe('web device authentication', () => {
     expect(users.updateUserSettings).toHaveBeenCalledWith(user.id, {
       timeFormat: '12h',
     });
+    preferences.patchForUser.mockResolvedValueOnce({
+      prefsJson: DEFAULT_AI_PREFERENCES,
+      rowVersion: 2,
+      updatedAt: new Date().toISOString(),
+    });
+    await expect(
+      api.settings({
+        token,
+        patch: {
+          toneAndStyle: { field: 'tone', value: 'calm', baseRowVersion: 1 },
+        },
+      }),
+    ).resolves.toMatchObject({ toneAndStyle: { rowVersion: 2 } });
+    expect(preferences.patchForUser).toHaveBeenCalledWith(
+      user.id,
+      { style: { tone: 'calm' } },
+      1,
+    );
+    await expect(
+      api.settings({
+        token,
+        patch: {
+          toneAndStyle: {
+            field: 'qualityTier',
+            value: 'fast',
+            baseRowVersion: 2,
+          },
+        },
+      }),
+    ).rejects.toThrow();
     const feedDisplay = {
       section: 'calendarCards',
       changes: { collapseWeekOnScroll: false },

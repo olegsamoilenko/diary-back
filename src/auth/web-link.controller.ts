@@ -23,6 +23,8 @@ import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { TimeFormat } from '../users/types';
+import { AiPreferencesService } from '../ai/ai-preferences.service';
+import { parseToneStyle, webToneStyle } from '../ai/web-tone-style';
 import type { CheckinSettings } from '../users/types/checkin-settings';
 import type { MetricTracking } from '../users/types/metric-tracking';
 import { validateThemeSelection } from '../users/types/theme-selection';
@@ -96,6 +98,7 @@ export class WebLinkAuthController {
     private readonly sessions: SessionsService,
     @InjectRepository(UserSession)
     private readonly devices: Repository<UserSession>,
+    private readonly preferences: AiPreferencesService,
   ) {}
 
   private async verify<T extends object>(token: unknown, audience: string) {
@@ -192,7 +195,24 @@ export class WebLinkAuthController {
   ) {
     const { profile } = await this.resolve(body?.token);
     const patch = body.patch;
-    if (patch !== undefined) {
+    let toneStyle: ReturnType<typeof webToneStyle> | undefined;
+    if (patch && Object.hasOwn(patch, 'toneAndStyle')) {
+      if (Object.keys(patch).length !== 1) throw new BadRequestException();
+      const change = parseToneStyle(patch.toneAndStyle);
+      const saved =
+        'preset' in change
+          ? await this.preferences.changeByPreset(
+              profile.id,
+              change.preset,
+              change.baseRowVersion,
+            )
+          : await this.preferences.patchForUser(
+              profile.id,
+              { style: change.style },
+              change.baseRowVersion,
+            );
+      toneStyle = webToneStyle(saved);
+    } else if (patch !== undefined) {
       if (
         !patch ||
         typeof patch !== 'object' ||
@@ -273,6 +293,9 @@ export class WebLinkAuthController {
       plannerAppearance: settings.plannerAppearance,
       plannerArchive: settings.plannerArchive,
       navigationTabs: settings.navigationTabs,
+      toneAndStyle:
+        toneStyle ??
+        webToneStyle(await this.preferences.getForUser(profile.id)),
       metricTracking: settings.metricTracking ?? null,
       checkinSettings: settings.checkinSettings ?? null,
     };

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { HttpException, Logger } from '@nestjs/common';
 import { IsNull } from 'typeorm';
+import { Subject } from 'rxjs';
 import { UsersService } from './users.service';
 import { Platform } from 'src/common/types/platform';
 import {
@@ -53,6 +54,7 @@ describe('UsersService subscription sync flow', () => {
     getSaltByUserId: jest.fn(),
   };
   const aiPreferencesService = {
+    settingsChanged: new Subject<number>(),
     ensureDefaults: jest.fn(),
     getForUser: jest.fn(),
   };

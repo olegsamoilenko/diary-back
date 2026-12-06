@@ -290,7 +290,12 @@ export class UsersController {
 
   @UseGuards(AuthGuard('jwt'))
   @Get('settings')
-  getAccountSettings(@ActiveUserData() user: ActiveUserDataT) {
+  getAccountSettings(
+    @ActiveUserData() user: ActiveUserDataT,
+    @Query('aiPrefsVersion') version?: string,
+  ) {
+    if (version !== undefined)
+      return this.usersService.getLiveAccountSettings(user.id, Number(version));
     return this.usersService.getUserSettings(user.id);
   }
 

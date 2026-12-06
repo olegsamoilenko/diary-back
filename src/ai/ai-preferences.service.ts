@@ -1,17 +1,19 @@
-import { Injectable, ConflictException, HttpStatus } from '@nestjs/common';
+import { Injectable, BadRequestException, HttpStatus } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { UserAiPreferences } from './entities/user-ai-preferences.entity';
 import { DEFAULT_AI_PREFERENCES } from './ai-preferences.defaults';
 import { deriveColumnsFromPrefs } from './ai-preferences.derive';
 import { AiPreferences, AiPrefsPayload, StylePresetId } from './types';
+import { Subject } from 'rxjs';
+import { User } from '../users/entities/user.entity';
 import deepmerge from 'deepmerge';
-import { getStyleByPreset } from './utils/presets';
+import { getStyleByPreset, isStylePreset } from './utils/presets';
 import throwError from 'src/common/utils/error';
 
 type Mergeable = Record<string, unknown>;
 
-export function mergePrefs<T extends Mergeable>(base: T, patch: Partial<T>): T {
+export function mergePrefs<T extends Mergeable>(base: T, patch: Mergeable): T {
   return deepmerge<T>(base, patch as T, {
     arrayMerge: (_destinationArray: unknown[], sourceArray: unknown[]) =>
       sourceArray,
@@ -25,6 +27,9 @@ export class AiPreferencesService {
     private readonly repo: Repository<UserAiPreferences>,
   ) {}
 
+  private readonly changes = new Subject<number>();
+  readonly settingsChanged = this.changes.asObservable();
+
   async ensureDefaults(
     userId: number,
     manager?: EntityManager,
@@ -32,106 +37,107 @@ export class AiPreferencesService {
     const repository = manager?.getRepository(UserAiPreferences) ?? this.repo;
     const existing = await repository.findOne({ where: { userId } });
     if (existing) return existing;
-
-    const prefs: AiPreferences = DEFAULT_AI_PREFERENCES;
-    const derived = deriveColumnsFromPrefs(prefs);
-
-    const row = repository.create({
-      userId,
-      prefsJson: prefs,
-      ...derived,
+    if (!manager)
+      return repository.manager.transaction((tx) =>
+        this.ensureDefaults(userId, tx),
+      );
+    // Serialize first use even when the preferences row does not exist yet.
+    await manager.getRepository(User).findOneOrFail({
+      where: { id: userId },
+      select: { id: true },
+      lock: { mode: 'pessimistic_write' },
     });
+    const concurrent = await repository.findOne({ where: { userId } });
+    if (concurrent) return concurrent;
+    const prefs = DEFAULT_AI_PREFERENCES;
+    return repository.save(
+      repository.create({
+        userId,
+        prefsJson: prefs,
+        ...deriveColumnsFromPrefs(prefs),
+      }),
+    );
+  }
 
-    return repository.save(row);
+  private payload(row: UserAiPreferences): AiPrefsPayload {
+    return {
+      prefsJson: row.prefsJson,
+      rowVersion: row.rowVersion,
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
   async getForUser(
     userId: number,
     manager?: EntityManager,
   ): Promise<AiPrefsPayload> {
-    await this.ensureDefaults(userId, manager);
-
-    const e = await (manager?.getRepository(UserAiPreferences) ?? this.repo)
-      .createQueryBuilder('p')
-      .select(['p.userId', 'p.prefsJson', 'p.rowVersion', 'p.updatedAt'])
-      .where('p.userId = :userId', { userId })
-      .getOne();
-
-    if (!e) {
-      throwError(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-        'AI preferences not found',
-        'AI preferences were not found after defaults were created.',
-        'AI_PREFS_NOT_FOUND_AFTER_ENSURE',
-      );
-    }
-
-    return {
-      prefsJson: e.prefsJson,
-      rowVersion: e.rowVersion,
-      updatedAt: e.updatedAt.toISOString(),
-    };
+    const repository = manager?.getRepository(UserAiPreferences) ?? this.repo;
+    const row = await repository.findOne({
+      where: { userId },
+      select: { prefsJson: true, rowVersion: true, updatedAt: true },
+    });
+    return this.payload(row ?? (await this.ensureDefaults(userId, manager)));
   }
 
-  async patchForUser(
+  private async change(
     userId: number,
-    patch: Partial<AiPreferences>,
-    baseRowVersion?: number,
-  ): Promise<AiPrefsPayload> {
-    const current = await this.ensureDefaults(userId);
-
-    if (baseRowVersion != null && current.rowVersion !== baseRowVersion) {
-      throwError(
-        HttpStatus.CONFLICT,
-        'AI preferences conflict',
-        'AI preferences were changed on another device. Please reload and try again.',
-        'AI_PREFERENCES_CONFLICT',
-      );
-    }
-
-    const nextPrefs = mergePrefs(current.prefsJson, patch);
-
-    const derived = deriveColumnsFromPrefs(nextPrefs);
-
-    current.prefsJson = nextPrefs;
-    current.prefsJson.preset = null;
-    Object.assign(current, derived);
-
-    const res = await this.repo.save(current);
-
-    return {
-      prefsJson: res.prefsJson,
-      rowVersion: res.rowVersion,
-      updatedAt: res.updatedAt.toISOString(),
-    };
+    baseRowVersion: number | undefined,
+    transform: (prefs: AiPreferences) => AiPreferences,
+  ) {
+    const saved = await this.repo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(UserAiPreferences);
+      const query = {
+        where: { userId },
+        lock: { mode: 'pessimistic_write' as const },
+      };
+      let current = await repo.findOne(query);
+      if (!current) {
+        await this.ensureDefaults(userId, manager);
+        current = await repo.findOneOrFail(query);
+      }
+      if (baseRowVersion != null && current.rowVersion !== baseRowVersion) {
+        throwError(
+          HttpStatus.CONFLICT,
+          'AI preferences conflict',
+          'AI preferences were changed on another device. Please reload and try again.',
+          'AI_PREFERENCES_CONFLICT',
+        );
+      }
+      current.prefsJson = transform(current.prefsJson);
+      Object.assign(current, deriveColumnsFromPrefs(current.prefsJson));
+      return this.payload(await repo.save(current));
+    });
+    this.changes.next(userId);
+    return saved;
   }
 
-  async changeByPreset(userId: number, preset: StylePresetId) {
-    const current = await this.ensureDefaults(userId);
-    if (!current) {
-      throwError(
-        HttpStatus.INTERNAL_SERVER_ERROR,
-        'AI preferences not found',
-        'AI preferences were not found after defaults were created.',
-        'AI_PREFS_NOT_FOUND_AFTER_ENSURE',
-      );
-    }
+  patchForUser(
+    userId: number,
+    patch: Omit<Partial<AiPreferences>, 'style'> & {
+      style?: Partial<AiPreferences['style']>;
+    },
+    baseRowVersion?: number,
+  ) {
+    return this.change(userId, baseRowVersion, (prefs) => ({
+      ...mergePrefs(prefs, patch),
+      preset: null,
+    }));
+  }
 
-    const presetPrefs = getStyleByPreset(preset);
-    const nextPrefs = mergePrefs(current.prefsJson.style, presetPrefs);
-
-    current.prefsJson.style = nextPrefs;
-    current.prefsJson.preset = preset;
-    const derived = deriveColumnsFromPrefs(current.prefsJson);
-
-    Object.assign(current, derived);
-
-    const res = await this.repo.save(current);
-
-    return {
-      prefsJson: res.prefsJson,
-      rowVersion: res.rowVersion,
-      updatedAt: res.updatedAt.toISOString(),
-    };
+  changeByPreset(
+    userId: number,
+    preset: StylePresetId | null,
+    baseRowVersion?: number,
+  ) {
+    if (preset !== null && !isStylePreset(preset))
+      throw new BadRequestException('Invalid style preset');
+    return this.change(userId, baseRowVersion, (prefs) => ({
+      ...prefs,
+      preset,
+      style:
+        preset === null
+          ? prefs.style
+          : mergePrefs(prefs.style, getStyleByPreset(preset)),
+    }));
   }
 }

@@ -34,7 +34,7 @@ import { SaltService } from 'src/salt/salt.service';
 import { generateHash } from 'src/common/utils/generateHash';
 import { ChangeUserAuthDataDto } from './dto/change-user-auth-data.dto';
 import { emailChangeSubject } from '../common/translations';
-import { Subject } from 'rxjs';
+import { merge, Subject } from 'rxjs';
 import { EmailsService } from 'src/emails/emails.service';
 import { UserSettings } from './entities/user-settings.entity';
 import { DEFAULT_SHORT_AI_REFLECTION_ENABLED } from './types/settings';
@@ -126,7 +126,23 @@ type UserWithSubscriptionState = User & {
 @Injectable()
 export class UsersService {
   private readonly settingsChanges = new Subject<number>();
-  readonly settingsChanged = this.settingsChanges.asObservable();
+  get settingsChanged() {
+    return merge(
+      this.settingsChanges,
+      this.aiPreferencesService.settingsChanged,
+    );
+  }
+
+  async getLiveAccountSettings(userId: number, knownAiVersion: number) {
+    const [settings, prefs] = await Promise.all([
+      this.getUserSettings(userId),
+      this.aiPreferencesService.getForUser(userId),
+    ]);
+    return {
+      ...settings,
+      ...(prefs.rowVersion !== knownAiVersion ? { aiPreferences: prefs } : {}),
+    };
+  }
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,

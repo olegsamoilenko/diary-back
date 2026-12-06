@@ -151,6 +151,10 @@ const STYLE_PRESETS: Record<StylePresetId, ResponseStyle> = {
   },
 };
 
+export function isStylePreset(value: unknown): value is StylePresetId {
+  return typeof value === 'string' && Object.hasOwn(STYLE_PRESETS, value);
+}
+
 export function getStyleByPreset(preset: StylePresetId): ResponseStyle {
   return STYLE_PRESETS[preset];
 }

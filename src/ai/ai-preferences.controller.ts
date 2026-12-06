@@ -29,9 +29,13 @@ export class AiPreferencesController {
   @Post('change-by-preset')
   async changeByPreset(
     @ActiveUserData() user: ActiveUserDataT,
-    @Body() body: { preset: StylePresetId },
+    @Body() body: { preset: StylePresetId | null; baseRowVersion?: number },
   ) {
     if (!user) return null;
-    return await this.aiPreferencesService.changeByPreset(user.id, body.preset);
+    return await this.aiPreferencesService.changeByPreset(
+      user.id,
+      body.preset,
+      body.baseRowVersion,
+    );
   }
 }
