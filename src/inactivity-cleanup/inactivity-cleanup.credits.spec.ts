@@ -87,13 +87,19 @@ function fixture(options: {
     manager: { transaction: jest.fn(async (run: any) => run(manager)) },
   };
   const cleanup = jest.fn(async () => undefined);
+  const notifySettingsChanged = jest.fn<(userId: number) => void>();
+  const notifyCredentialsChanged = jest.fn<(userId: number) => void>();
   const usersService = Object.assign(Object.create(UsersService.prototype), {
     usersRepository: usersRepo,
     usersSettingsRepository: { delete: jest.fn(async () => undefined) },
     tokensService: { deleteByUserId: cleanup },
     plansService: { deleteByUserId: cleanup },
     saltService: { deleteSaltByUserId: cleanup },
-    sessionsService: { deleteByUserId: cleanup },
+    settingsChanges: { next: notifySettingsChanged },
+    sessionsService: {
+      deleteByUserId: cleanup,
+      credentialsChanged: { next: notifyCredentialsChanged },
+    },
     commonNotificationsService: { deleteReadNotificationsByUserId: cleanup },
     releaseNotificationsService: { deleteSkippedVersionsByUserId: cleanup },
   });
@@ -117,6 +123,8 @@ function fixture(options: {
     service,
     usersService,
     usersRepo,
+    notifySettingsChanged,
+    notifyCredentialsChanged,
     manager,
     qb,
     cleanup,
@@ -241,6 +249,8 @@ describe('Purchased credits protect inactive accounts', () => {
     const f = fixture({ phase: 'deletion', balance: 100 });
     await f.usersService.deleteUser(42);
     expect(f.usersRepo.delete).toHaveBeenCalledWith(42);
+    expect(f.notifySettingsChanged).toHaveBeenCalledWith(42);
+    expect(f.notifyCredentialsChanged).toHaveBeenCalledWith(42);
     expect(f.usersRepo.manager.transaction).not.toHaveBeenCalled();
   });
 });
