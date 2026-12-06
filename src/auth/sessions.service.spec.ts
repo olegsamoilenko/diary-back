@@ -35,7 +35,7 @@ describe('SessionsService refresh rotation', () => {
     save: jest.fn(async (value: UserSession) => value),
   };
   const usersRepository = {
-    findOne: jest.fn(async () => user),
+    findOne: jest.fn(async (): Promise<User | null> => user),
   };
   const transactionManager = {
     getRepository: jest.fn((entity: typeof UserSession | typeof User) =>
@@ -79,6 +79,17 @@ describe('SessionsService refresh rotation', () => {
       {} as any,
       {} as any,
     );
+  });
+
+  it('returns the revoked-session response after the owner is deleted', async () => {
+    usersRepository.findOne.mockResolvedValueOnce(null);
+    await expect(
+      service.refresh(user.id, session.deviceId, 'refresh-0', Date.now(), ''),
+    ).rejects.toMatchObject({
+      response: { code: 'SESSION_NOT_FOUND' },
+      status: 404,
+    });
+    expect(jwtService.signAsync).not.toHaveBeenCalled();
   });
 
   it('locks the session and keeps the previous refresh token valid during rotation', async () => {

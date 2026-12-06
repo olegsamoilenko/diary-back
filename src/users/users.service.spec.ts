@@ -502,9 +502,14 @@ describe('UsersService subscription sync flow', () => {
       trialPlanData as any,
       'ua-string',
       '127.0.0.1',
+      undefined,
+      '  Test  ',
     );
 
     expect(result).toEqual({ accessToken: 'access', user: { id: 168 } });
+    expect(usersRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Test' }),
+    );
     expect(usersSettingsRepository.create).toHaveBeenCalledWith(
       expect.objectContaining({
         shortAiReflectionEnabled: false,

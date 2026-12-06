@@ -180,14 +180,18 @@ export class SessionsService {
     return this.userSessionsRepository.manager.transaction(writeSession);
   }
 
+  private findLockedUser(manager: EntityManager, userId: number) {
+    return manager.getRepository(User).findOne({
+      where: { id: userId },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
   private async lockUser(
     manager: EntityManager,
     userId: number,
   ): Promise<User> {
-    const user = await manager.getRepository(User).findOne({
-      where: { id: userId },
-      lock: { mode: 'pessimistic_write' },
-    });
+    const user = await this.findLockedUser(manager, userId);
     if (!user) throw new UnauthorizedException('User not found');
     return user;
   }
@@ -270,27 +274,18 @@ export class SessionsService {
     nextRefreshToken?: string,
   ): Promise<Tokens> {
     return this.userSessionsRepository.manager.transaction(async (manager) => {
-      const user = await this.lockUser(manager, userId);
+      const user = await this.findLockedUser(manager, userId);
       const sessionsRepository = manager.getRepository(UserSession);
       const session = await sessionsRepository.findOne({
         where: { userId, deviceId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!session) {
+      if (!user || !session) {
         throwError(
           HttpStatus.NOT_FOUND,
           'Session not found',
           'Session not found. Please contact support',
           'SESSION_NOT_FOUND',
-        );
-      }
-
-      if (!user) {
-        throwError(
-          HttpStatus.NOT_FOUND,
-          'User not found',
-          'User not found. Please contact support',
-          'USER_NOT_FOUND',
         );
       }
 

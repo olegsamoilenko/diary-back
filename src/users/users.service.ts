@@ -222,11 +222,14 @@ export class UsersService {
     userAgent?: string | null,
     ip?: string | null,
     creationProof?: { ts: number; signature: string },
+    name?: string,
   ): Promise<{
     accessToken: string;
     user: User | null;
   }> {
     this.assertDevicePubKey(devicePubKey);
+    if (name !== undefined && (typeof name !== 'string' || name.length > 255))
+      throw new BadRequestException('INVALID_NAME');
 
     return this.usersRepository.manager.transaction(async (manager) => {
       // A request UUID serializes retries even without a usable device unique ID.
@@ -304,6 +307,7 @@ export class UsersService {
       const user = users.create({
         uuid,
         hash,
+        ...(name?.trim() ? { name: name.trim() } : {}),
         usesWithoutSubscription: !isFirstInstall,
         regionCode: regionCode?.trim().toUpperCase() || '',
         acquisitionSource,
@@ -2058,6 +2062,8 @@ export class UsersService {
     }
 
     await this.deleteUserData(user.id);
+    this.settingsChanges.next(user.id);
+    this.sessionsService.credentialsChanged.next(user.id);
   }
 
   /** Internal cleanup only; explicit account deletion keeps its existing contract. */

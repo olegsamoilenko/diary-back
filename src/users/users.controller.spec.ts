@@ -60,6 +60,7 @@ describe('UsersController subscription entrypoints', () => {
     const result = await controller.createUserByUUID(
       {
         uuid: 'uuid-1',
+        name: 'Test',
         lang: Lang.UK,
         theme: Theme.LIGHT,
         aiModel: AiModel.GPT_5_MINI,
@@ -109,6 +110,7 @@ describe('UsersController subscription entrypoints', () => {
       'test-agent',
       '10.0.0.1',
       { ts: 1000, signature: 'fixture-signature' },
+      'Test',
     );
   });
 
@@ -166,6 +168,7 @@ describe('UsersController subscription entrypoints', () => {
       planData,
       'test-agent',
       '10.0.0.1',
+      undefined,
       undefined,
     );
   });

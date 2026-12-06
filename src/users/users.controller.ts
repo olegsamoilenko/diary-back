@@ -92,6 +92,7 @@ export class UsersController {
       acquisitionMetaJson?: AcquisitionMetaJson | null;
       planData: CreatePlanDto;
       creationProof?: { ts: number; signature: string };
+      name?: string;
     },
     @Req() req: Request,
   ) {
@@ -122,6 +123,7 @@ export class UsersController {
       ua,
       ip,
       data.creationProof,
+      data.name,
     );
   }
 
