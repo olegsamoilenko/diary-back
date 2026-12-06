@@ -17,6 +17,9 @@ describe('SessionsService refresh rotation', () => {
   const user = { id: 42, email: 'user@example.com' } as User;
   const session = {
     id: 7,
+    pairingKind: null,
+    journalProofHash: null,
+    journalLabel: null,
     user,
     userId: user.id,
     deviceId: 'device-1',
@@ -43,6 +46,7 @@ describe('SessionsService refresh rotation', () => {
     ),
   };
   const rootRepository = {
+    exist: jest.fn(async () => true),
     manager: {
       transaction: jest.fn(
         async (callback: (manager: typeof transactionManager) => unknown) =>
@@ -63,6 +67,26 @@ describe('SessionsService refresh rotation', () => {
   };
 
   let service: SessionsService;
+
+  it('requires a live session for the exact mobile device and owner', async () => {
+    await expect(
+      service.requireMobileSession(user.id, undefined),
+    ).rejects.toThrow();
+    await expect(
+      service.requireMobileSession(user.id, 'web-test'),
+    ).rejects.toThrow();
+    expect(rootRepository.exist).not.toHaveBeenCalled();
+    rootRepository.exist.mockResolvedValueOnce(false);
+    await expect(
+      service.requireMobileSession(user.id, 'removed'),
+    ).rejects.toThrow();
+    await expect(service.requireMobileSession(user.id, 'active')).resolves.toBe(
+      'active',
+    );
+    expect(rootRepository.exist).toHaveBeenLastCalledWith({
+      where: { userId: user.id, deviceId: 'active' },
+    });
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();

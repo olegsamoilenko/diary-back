@@ -7,13 +7,14 @@ import { assertCurrentUserAccess } from './user-access-claims';
 
 // The AI, plan and community gateways share one namespace/connection. Validate
 // it once so they cannot emit three errors or race authentication decisions.
-const checks = new WeakMap<AuthenticatedSocket, Promise<User | null>>();
+type SocketUser = User & { deviceId?: string };
+const checks = new WeakMap<AuthenticatedSocket, Promise<SocketUser | null>>();
 
 export function authenticateSocket(
   client: AuthenticatedSocket,
   jwt: JwtService,
   users: UsersService,
-): Promise<User | null> {
+): Promise<SocketUser | null> {
   const existing = checks.get(client);
   if (existing) return existing;
   client.emit('socket_auth_pending');
@@ -35,7 +36,7 @@ export function authenticateSocket(
     const token: unknown = client.handshake.auth?.token;
     if (!token) return reject('AUTH_TOKEN_REQUIRED');
     if (typeof token !== 'string') return reject('AUTH_TOKEN_INVALID');
-    let payload: User;
+    let payload: SocketUser;
     try {
       payload = jwt.verify<User>(token);
     } catch (error) {
@@ -56,7 +57,7 @@ export function authenticateSocket(
     try {
       user =
         Number.isSafeInteger(payload.id) && payload.id > 0
-          ? await users.findById(payload.id)
+          ? await users.findById(payload.id, [], payload.deviceId)
           : null;
       assertCurrentUserAccess(payload, user, process.env.JWT_SECRET ?? '');
     } catch (error) {

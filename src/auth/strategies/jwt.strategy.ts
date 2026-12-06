@@ -32,7 +32,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: UserAccessClaims) {
     const user =
       Number.isSafeInteger(payload.id) && payload.id > 0
-        ? await this.users.findById(payload.id)
+        ? await this.users.findById(payload.id, [], payload.deviceId)
         : null;
     assertCurrentUserAccess(payload, user, this.jwtSecret);
     return {

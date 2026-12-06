@@ -1,3 +1,4 @@
+import { pairedMobileProfile } from './paired-mobile-profile';
 import {
   BadRequestException,
   Body,
@@ -18,6 +19,7 @@ import { Throttle } from '@nestjs/throttler';
 import { createHash, randomUUID } from 'node:crypto';
 import { UsersService } from '../users/users.service';
 import { Role } from '../users/types/role';
+import { deviceLabel, proofHash } from './journal-device-access';
 import { SessionsService } from './sessions.service';
 import {
   assertCurrentUserAccess,
@@ -27,6 +29,9 @@ import {
 
 type Approval = {
   subject: UserAccessClaims;
+  approvedBy: string;
+  approverHash: string;
+  approverLabel: string;
   recipient: string;
   expires: number;
   deviceId: string;
@@ -56,7 +61,14 @@ export class TabletLinkController {
   async approve(
     @Headers('authorization') bearer: string,
     @Body()
-    body: { id?: string; recipient?: string; expires?: number; owner?: number },
+    body: {
+      id?: string;
+      recipient?: string;
+      expires?: number;
+      owner?: number;
+      proof?: string;
+      label?: string;
+    },
   ) {
     this.clean();
     const { id, recipient, expires } = body ?? {};
@@ -78,6 +90,13 @@ export class TabletLinkController {
     assertCurrentUserAccess(claims, user, process.env.JWT_SECRET ?? '');
     if (body.owner !== user.id) throw new ForbiddenException();
     if (user.role === Role.ADMIN) throw new ForbiddenException();
+    const approverHash = proofHash(body.proof);
+    const approvedBy = await this.sessions.journalSession(
+      user.id,
+      claims.deviceId,
+      body.proof,
+      true,
+    );
     const previous = this.approvals.get(id);
     if (
       previous &&
@@ -89,6 +108,9 @@ export class TabletLinkController {
     if (!previous) {
       if (this.approvals.size >= 4096) throw new ServiceUnavailableException();
       this.approvals.set(id, {
+        approvedBy,
+        approverHash,
+        approverLabel: deviceLabel(body.label),
         subject: userAccessClaims(user, process.env.JWT_SECRET ?? ''),
         recipient,
         expires,
@@ -108,6 +130,8 @@ export class TabletLinkController {
       secret?: string;
       recipient?: string;
       signingKey?: string;
+      deviceProof?: string;
+      label?: string;
       expires?: number;
     },
   ) {
@@ -140,16 +164,25 @@ export class TabletLinkController {
     if (approval.recipient !== recipient || approval.expires !== expires)
       throw new NotFoundException();
     // A response lost in transit must not rotate away the token already received by the tablet.
-    approval.result ??= this.issue(approval, signingKey).catch(
-      (error: unknown) => {
-        delete approval.result;
-        throw error;
-      },
-    );
+    const memberHash = proofHash(body.deviceProof);
+    approval.result ??= this.issue(
+      approval,
+      signingKey,
+      memberHash,
+      deviceLabel(body.label),
+    ).catch((error: unknown) => {
+      delete approval.result;
+      throw error;
+    });
     return approval.result;
   }
 
-  async issue(approval: Approval, signingKey: string) {
+  async issue(
+    approval: Approval,
+    signingKey: string,
+    memberHash: string,
+    label: string,
+  ) {
     const user = await this.users.findById(approval.subject.id);
     assertCurrentUserAccess(
       approval.subject,
@@ -163,37 +196,22 @@ export class TabletLinkController {
       approval.deviceId,
       signingKey,
       'Nemory mobile',
+      undefined,
+      undefined,
+      {
+        kind: 'android',
+        approvedBy: approval.approvedBy,
+        approverHash: approval.approverHash,
+        memberHash,
+        label,
+        approverLabel: approval.approverLabel,
+      },
     );
-    const {
-      id,
-      uuid,
-      hash,
-      name,
-      role,
-      email,
-      isRegistered,
-      isLogged,
-      emailVerified,
-      usesWithoutSubscription,
-      oauthProvider,
-    } = user;
     return {
       status: 'connected',
       ...tokens,
       settings,
-      user: {
-        id,
-        uuid,
-        hash,
-        name,
-        role,
-        email,
-        isRegistered,
-        isLogged,
-        emailVerified,
-        usesWithoutSubscription,
-        oauthProvider,
-      },
+      user: pairedMobileProfile(user),
     };
   }
 }

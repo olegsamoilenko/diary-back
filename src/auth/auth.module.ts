@@ -15,10 +15,12 @@ import { CodeCoreService } from 'src/code-core/code-core.service';
 import { PlansModule } from 'src/plans/plans.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserSession } from './entities/user-session.entity';
+import { JournalDeviceControl } from './entities/journal-device-control.entity';
 import { SessionsService } from './sessions.service';
 import { WebSettingsGateway } from './web-settings.gateway';
 import { SessionsController } from './sessions.controller';
 import { TabletLinkController } from './tablet-link.controller';
+import { JournalDevicesController } from './journal-devices.controller';
 import {
   WebLinkAuthController,
   WebLinkInternalGuard,
@@ -42,7 +44,7 @@ import { AiModule } from 'src/ai/ai.module';
         };
       },
     }),
-    TypeOrmModule.forFeature([UserSession]),
+    TypeOrmModule.forFeature([UserSession, JournalDeviceControl]),
     forwardRef(() => UsersModule),
     EmailsModule,
     SmsModule,
@@ -67,6 +69,7 @@ import { AiModule } from 'src/ai/ai.module';
     SessionsController,
     WebLinkAuthController,
     TabletLinkController,
+    JournalDevicesController,
   ],
   exports: [AuthService, AdminAuthService, SessionsService],
 })

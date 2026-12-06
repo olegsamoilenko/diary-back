@@ -28,6 +28,7 @@ describe('native device pairing', () => {
       getUserSettings: jest.fn(async () => ({ lang: 'uk' })),
     };
     const sessions = {
+      journalSession: jest.fn(async () => 'test-android'),
       issueTokens: jest.fn(async (_user: unknown, deviceId: string) => ({
         accessToken: 'test-access',
         refreshToken: 'test-refresh',
@@ -35,7 +36,10 @@ describe('native device pairing', () => {
       })),
     };
     const jwt = {
-      decode: () => userAccessClaims(user, process.env.JWT_SECRET!),
+      decode: () => ({
+        ...userAccessClaims(user, process.env.JWT_SECRET!),
+        deviceId: 'test-android',
+      }),
     };
     const server = new TabletLinkController(
       users as unknown as UsersService,
@@ -46,6 +50,7 @@ describe('native device pairing', () => {
       secret: randomBytes(32).toString('base64url'),
       recipient: randomBytes(32).toString('base64url'),
       signingKey: randomBytes(32).toString('base64'),
+      deviceProof: randomBytes(32).toString('base64url'),
       expires: Date.now() + 60000,
     };
     const id = createHash('sha256')
@@ -65,6 +70,7 @@ describe('native device pairing', () => {
       sessions,
       user,
       qr: {
+        proof: randomBytes(32).toString('base64url'),
         id,
         recipient: body.recipient,
         expires: body.expires,
@@ -100,6 +106,19 @@ describe('native device pairing', () => {
     });
     expect(first).not.toHaveProperty('user.password');
     expect(sessions.issueTokens).toHaveBeenCalledTimes(1);
+    expect(sessions.issueTokens).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(String),
+      body.signingKey,
+      'Nemory mobile',
+      undefined,
+      undefined,
+      expect.objectContaining({
+        kind: 'android',
+        approvedBy: 'test-android',
+        memberHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
+    );
     expect(sessions.issueTokens.mock.calls[0][1]).toMatch(/^[a-f0-9-]{36}$/);
   });
   it('checks expiry, the original recipient, and the current owner credentials', async () => {

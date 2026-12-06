@@ -31,6 +31,7 @@ import type { MetricTracking } from '../users/types/metric-tracking';
 import { validateThemeSelection } from '../users/types/theme-selection';
 import { SessionsService } from './sessions.service';
 import { UserSession } from './entities/user-session.entity';
+import { control, deviceLabel, proofHash } from './journal-device-access';
 import {
   UserAccessClaims,
   assertCurrentUserAccess,
@@ -41,7 +42,13 @@ const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const grantAudience = 'nemory-web-approval';
 const sessionAudience = 'nemory-web-session';
-type Approval = { subject: UserAccessClaims; requestId: string };
+type Approval = {
+  subject: UserAccessClaims;
+  requestId: string;
+  approvedBy: string;
+  approverHash: string;
+  approverLabel: string;
+};
 type WebSession = {
   subject: UserAccessClaims;
   deviceId: string;
@@ -77,7 +84,14 @@ export async function resolveWebSession(
     process.env.JWT_SECRET ?? '',
   );
   const where = { userId: user.id, deviceId: session.deviceId };
-  if (!(await devices.exist({ where }))) throw new UnauthorizedException();
+  if (!(await devices.exist({ where: { ...where, pairingKind: 'web' } }))) {
+    // A pre-registry browser may finish its existing session until the diary gains a primary.
+    if (
+      !(await devices.exist({ where })) ||
+      (await control(devices.manager, user.id))
+    )
+      throw new UnauthorizedException();
+  }
   return {
     where,
     profile: { id: user.id, name: user.name },
@@ -135,7 +149,16 @@ export class WebLinkAuthController {
   @Post('internal/web-link/mobile-session')
   @UseGuards(WebLinkInternalGuard, AuthGuard('jwt'))
   @HttpCode(200)
-  mobileSession(@Req() request: { user: { id: number } }) {
+  async mobileSession(
+    @Req() request: { user: { id: number; deviceId?: string } },
+    @Body() body: { proof?: string; grant?: boolean },
+  ) {
+    await this.sessions.journalSession(
+      request.user.id,
+      request.user.deviceId,
+      body?.proof,
+      body?.grant === true,
+    );
     return { id: request.user.id };
   }
 
@@ -144,7 +167,7 @@ export class WebLinkAuthController {
   @HttpCode(200)
   async approve(
     @Headers('authorization') authorization: string,
-    @Body() body: { id?: string },
+    @Body() body: { id?: string; proof?: string; label?: string },
   ) {
     const id = body?.id;
     if (typeof id !== 'string' || !uuid.test(id))
@@ -157,8 +180,21 @@ export class WebLinkAuthController {
     const user = await this.users.findById(claims.id);
     const secret = process.env.JWT_SECRET ?? '';
     assertCurrentUserAccess(claims, user, secret);
+    const approverHash = proofHash(body.proof);
+    const approvedBy = await this.sessions.journalSession(
+      user.id,
+      claims.deviceId,
+      body.proof,
+      true,
+    );
     const grant = await this.jwt.signAsync(
-      { subject: userAccessClaims(user, secret), requestId: id },
+      {
+        subject: userAccessClaims(user, secret),
+        requestId: id,
+        approvedBy,
+        approverHash,
+        approverLabel: deviceLabel(body.label),
+      },
       { algorithm: 'HS256', audience: grantAudience, expiresIn: 120 },
     );
     let result: Response;
@@ -193,7 +229,20 @@ export class WebLinkAuthController {
     );
     // The mobile session stays on its device. The existing session registry owns revocation.
     const deviceId = 'web-' + randomUUID();
-    await this.sessions.issueTokens(user, deviceId, null, 'Nemory Web');
+    await this.sessions.issueTokens(
+      user,
+      deviceId,
+      null,
+      'Nemory Web',
+      undefined,
+      undefined,
+      {
+        kind: 'web',
+        approvedBy: approval.approvedBy,
+        approverHash: approval.approverHash,
+        approverLabel: approval.approverLabel,
+      },
+    );
     const token = await this.jwt.signAsync(
       {
         subject: approval.subject,
@@ -337,6 +386,7 @@ export class WebLinkAuthController {
   async logout(@Body() body: { token?: string }) {
     const { where } = await this.resolve(body?.token);
     await this.devices.delete(where);
+    this.sessions.journalDevicesChanged.next(where.userId);
     return { disconnected: true };
   }
 }

@@ -103,7 +103,12 @@ function harness() {
     return pending;
   };
   const users: any = {
-    findById: async (id: number) => (id === user.id ? { ...user } : null),
+    findById: async (id: number, _relations?: string[], deviceId?: string) =>
+      id === user.id &&
+      (!deviceId ||
+        rows.some((row) => row.userId === id && row.deviceId === deviceId))
+        ? { ...user }
+        : null,
     findByUUID: async (uuid: string) =>
       uuid === user.uuid ? { ...user } : null,
     findByEmail: async (email: string) =>
@@ -210,7 +215,11 @@ describe('NA-05 session credentials and released-client compatibility', () => {
     const verified = { ...h.user };
     const a = await h.sessions.issueTokens(h.user, 'A71');
     const b = await h.sessions.issueTokens(h.user, 'Lenovo');
-    await h.sessions.issueTokens(h.user, 'web-browser');
+    await expect(
+      h.sessions.issueTokens(h.user, 'web-browser'),
+    ).rejects.toThrow();
+    // A browser session already created via the pairing flow.
+    h.rows.push({ ...h.rows[0], deviceId: 'web-browser' });
     const { deviceId } = await h.validate(a.accessToken);
     expect(deviceId).toBe('A71');
     await h.sessions.changePasswordAndRevokeOthers(

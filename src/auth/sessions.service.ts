@@ -25,6 +25,11 @@ import { UsersService } from 'src/users/users.service';
 import { SaltService } from '../salt/salt.service';
 import { generateHash } from 'src/common/utils/generateHash';
 import { userAccessClaims } from './user-access-claims';
+import {
+  PairingOrigin,
+  recordPrimary,
+  requireJournalRole,
+} from './journal-device-access';
 
 type Tokens = { accessToken: string; refreshToken: string; deviceId: string };
 
@@ -38,6 +43,11 @@ function b64ToU8(b64: string): Uint8Array {
 @Injectable()
 export class SessionsService {
   readonly credentialsChanged = new Subject<number>();
+  readonly journalDevicesChanged = new Subject<number>();
+  readonly deviceDisconnected = new Subject<{
+    userId: number;
+    deviceId: string;
+  }>();
   constructor(
     private jwtService: JwtService,
     @InjectRepository(UserSession)
@@ -126,6 +136,36 @@ export class SessionsService {
     return false;
   }
 
+  async requireMobileSession(userId: number, deviceId: string | undefined) {
+    if (
+      !deviceId ||
+      deviceId.startsWith('web-') ||
+      !(await this.userSessionsRepository.exist({
+        where: { userId, deviceId },
+      }))
+    ) {
+      throw new UnauthorizedException('Device session unavailable');
+    }
+    return deviceId;
+  }
+
+  async journalSession(
+    user: number,
+    device: string | undefined,
+    proof: unknown,
+    primary: boolean,
+  ) {
+    const id = await this.requireMobileSession(user, device);
+    await requireJournalRole(
+      this.userSessionsRepository.manager,
+      user,
+      id,
+      proof,
+      primary,
+    );
+    return id;
+  }
+
   async issueTokens(
     user: User,
     deviceId?: string,
@@ -133,8 +173,11 @@ export class SessionsService {
     userAgent?: string | null,
     ip?: string | null,
     transactionManager?: EntityManager,
+    pairing?: PairingOrigin,
   ): Promise<Tokens> {
-    const finalDeviceId = deviceId ?? randomUUID();
+    const requestedId = deviceId ?? randomUUID();
+    if (requestedId.startsWith('web-') && pairing?.kind !== 'web')
+      throw new UnauthorizedException('Reserved browser session');
 
     // Login/recovery and refresh must serialize on the same session row.
     // Otherwise a refresh read before login can overwrite the newly issued pair.
@@ -148,9 +191,35 @@ export class SessionsService {
       ) {
         throw new UnauthorizedException('User credentials changed');
       }
+      const sessionsRepository = manager.getRepository(UserSession);
+      // Revocation between approval and claim must also invalidate the pending invitation.
+      if (
+        pairing &&
+        (!pairing.approvedBy ||
+          !(await sessionsRepository.exist({
+            where: { userId: user.id, deviceId: pairing.approvedBy },
+          })))
+      ) {
+        throw new UnauthorizedException('Approving device session unavailable');
+      }
+      if (pairing) await recordPrimary(manager, user.id, pairing);
+      let finalDeviceId = requestedId;
+      if (pairing?.kind === 'android') {
+        if (!pairing.memberHash || pairing.memberHash === pairing.approverHash)
+          throw new BadRequestException('Another Android device is required');
+        const linked = await sessionsRepository.findOneBy({
+          userId: user.id,
+          journalProofHash: pairing.memberHash,
+          pairingKind: 'android',
+        });
+        if (linked) {
+          if (linked.devicePubKey !== devicePubKey)
+            throw new UnauthorizedException();
+          finalDeviceId = linked.deviceId;
+        }
+      }
       const { accessToken, refreshToken, refreshTokenHash } =
         await this.createTokenPair(currentUser, finalDeviceId);
-      const sessionsRepository = manager.getRepository(UserSession);
       let session = await sessionsRepository.findOne({
         where: { userId: user.id, deviceId: finalDeviceId },
         lock: { mode: 'pessimistic_write' },
@@ -160,6 +229,9 @@ export class SessionsService {
           user,
           userId: user.id,
           deviceId: finalDeviceId,
+          pairingKind: pairing?.kind ?? null,
+          journalProofHash: pairing?.memberHash ?? null,
+          journalLabel: pairing?.label ?? null,
           refreshTokenHash,
           refreshTokenHistory: [],
           devicePubKey: devicePubKey ?? null,
@@ -177,7 +249,10 @@ export class SessionsService {
       return { accessToken, refreshToken, deviceId: finalDeviceId };
     };
     if (transactionManager) return writeSession(transactionManager);
-    return this.userSessionsRepository.manager.transaction(writeSession);
+    const result =
+      await this.userSessionsRepository.manager.transaction(writeSession);
+    if (pairing) this.journalDevicesChanged.next(user.id);
+    return result;
   }
 
   private findLockedUser(manager: EntityManager, userId: number) {

@@ -129,6 +129,12 @@ export class UsersService {
   get credentialsChanged() {
     return this.sessionsService.credentialsChanged.asObservable();
   }
+  get deviceDisconnected() {
+    return this.sessionsService.deviceDisconnected.asObservable();
+  }
+  get journalDevicesChanged() {
+    return this.sessionsService.journalDevicesChanged.asObservable();
+  }
   get settingsChanged() {
     return merge(
       this.settingsChanges,
@@ -1259,10 +1265,16 @@ export class UsersService {
     });
   }
 
-  async findById(id: number, relations: any[] = []): Promise<User | null> {
+  async findById(
+    id: number,
+    relations: any[] = [],
+    sessionDeviceId?: string,
+  ): Promise<User | null> {
     return await this.usersRepository.findOne({
-      where: { id },
-      relations: relations,
+      where: sessionDeviceId
+        ? { id, sessions: { deviceId: sessionDeviceId } }
+        : { id },
+      relations,
     });
   }
 

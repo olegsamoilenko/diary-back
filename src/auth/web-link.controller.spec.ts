@@ -36,10 +36,15 @@ describe('web device authentication', () => {
     updateUserSettings: jest.fn<UsersService['updateUserSettings']>(),
   };
   const devices = {
+    manager: { query: jest.fn<() => Promise<unknown[]>>() },
     exist: jest.fn<Repository<UserSession>['exist']>(),
     delete: jest.fn(),
   };
-  const sessions = { issueTokens: jest.fn() };
+  const sessions = {
+    journalDevicesChanged: { next: jest.fn() },
+    issueTokens: jest.fn(),
+    journalSession: jest.fn<SessionsService['journalSession']>(),
+  };
   const preferences = {
     getForUser: jest.fn<AiPreferencesService['getForUser']>(),
     patchForUser: jest.fn<AiPreferencesService['patchForUser']>(),
@@ -60,6 +65,10 @@ describe('web device authentication', () => {
       user as Awaited<ReturnType<UsersService['findById']>>,
     );
     devices.exist.mockResolvedValue(true);
+    devices.manager.query.mockResolvedValue([
+      { primary_device: 'test-android' },
+    ]);
+    sessions.journalSession.mockResolvedValue('test-android');
     preferences.getForUser.mockResolvedValue({
       prefsJson: DEFAULT_AI_PREFERENCES,
       rowVersion: 1,
@@ -155,11 +164,14 @@ describe('web device authentication', () => {
     else process.env.WEB_LINK_SERVICE_SECRET = oldKey;
   });
   it('issues a separate web device for the same guest and revokes exactly that device', async () => {
-    const phone = jwt.sign(userAccessClaims(user, secret));
+    const phone = jwt.sign({
+      ...userAccessClaims(user, secret),
+      deviceId: 'test-android',
+    });
     const peer = jest
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(Response.json({ approved: true }));
-    await api.approve('Bearer ' + phone, { id });
+    await api.approve('Bearer ' + phone, { id, proof: 'a'.repeat(43) });
     const requestBody = peer.mock.calls[0][1]?.body;
     if (typeof requestBody !== 'string')
       throw new Error('Expected a JSON request');
@@ -180,6 +192,13 @@ describe('web device authentication', () => {
       deviceId,
       null,
       'Nemory Web',
+      undefined,
+      undefined,
+      expect.objectContaining({
+        kind: 'web',
+        approvedBy: 'test-android',
+        approverHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
     );
     await expect(api.session({ token })).resolves.toEqual(profile);
     await expect(api.session({ token: phone })).rejects.toThrow(

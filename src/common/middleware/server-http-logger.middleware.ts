@@ -136,7 +136,9 @@ export class ServerHttpLoggerMiddleware implements NestMiddleware {
           {
             entry:
               path.startsWith('/internal/web-link/') ||
-              path === '/auth/web-link/approve'
+              path === '/auth/web-link/approve' ||
+              path.startsWith('/auth/tablet-link/') ||
+              path.startsWith('/auth/journal-devices/')
                 ? undefined
                 : (req.body as unknown),
           },

@@ -28,6 +28,18 @@ export class CommunityGateway implements OnGatewayConnection {
         server.in(`community:user:${id}`).disconnectSockets(true);
       }),
     );
+    this.changes.add(
+      this.usersService.journalDevicesChanged.subscribe((id) => {
+        server.to(`community:user:${id}`).emit('journal_devices_changed');
+      }),
+    );
+    this.changes.add(
+      this.usersService.deviceDisconnected.subscribe(({ userId, deviceId }) => {
+        const room = server.in(`device:${userId}:${deviceId}`);
+        room.emit('settings_changed');
+        room.disconnectSockets(true);
+      }),
+    );
   }
 
   onModuleDestroy() {
@@ -49,6 +61,7 @@ export class CommunityGateway implements OnGatewayConnection {
     if (!user) return;
     void client.join('community');
     await client.join(`community:user:${user.id}`);
+    if (user.deviceId) await client.join(`device:${user.id}:${user.deviceId}`);
     client.emit('settings_changed');
   }
 

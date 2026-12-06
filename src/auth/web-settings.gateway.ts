@@ -10,7 +10,7 @@ import { UserSession } from './entities/user-session.entity';
 import { resolveWebSession } from './web-link.controller';
 
 type SettingsEvents = { settings_changed: () => void };
-type SessionData = { owner: number };
+type SessionData = { owner: number; deviceId: string };
 
 // Same Socket.IO server as mobile. Browser sessions receive invalidations only.
 @WebSocketGateway({ namespace: '/web-settings' })
@@ -38,8 +38,9 @@ export class WebSettingsGateway {
         .find((v) => v.startsWith(prefix))
         ?.slice(prefix.length);
       void resolveWebSession(token, this.jwt, this.users, this.devices).then(
-        ({ profile }) => {
+        ({ profile, where }) => {
           client.data.owner = profile.id;
+          client.data.deviceId = where.deviceId;
           next();
         },
         () => next(new Error('Session unavailable')),
@@ -55,11 +56,19 @@ export class WebSettingsGateway {
         room.disconnectSockets(true);
       }),
     );
+    this.changes.add(
+      this.users.deviceDisconnected.subscribe(({ userId, deviceId }) => {
+        const room = namespace.to(`device:${userId}:${deviceId}`);
+        room.emit('settings_changed');
+        room.disconnectSockets(true);
+      }),
+    );
   }
   async handleConnection(
     client: Socket<never, SettingsEvents, never, SessionData>,
   ) {
     await client.join(String(client.data.owner));
+    await client.join(`device:${client.data.owner}:${client.data.deviceId}`);
     client.emit('settings_changed');
   }
   onModuleDestroy() {
