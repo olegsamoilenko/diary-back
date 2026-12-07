@@ -10,6 +10,8 @@ The first locally saved question fixes the choice for the lifetime of the chat. 
 
 In an opted-in standalone conversation, the saved journal context follows the system prompt and precedes the growing history. Providers using explicit cache boundaries receive a boundary at the end of that context from the first turn onward. Actual cache reads are reported in provider usage.
 
+For standalone Terra chats, media resolution processes the current question in its original final position. The request then places the question before the history notice. Chat Completions (text) and Responses (images) both mark the user input following each of the two most recent answers. The next turn can replay the previous question through that same boundary, including its attachments.
+
 Text generation maps the existing Terra, Luna and Qwen preferences to GPT-6.1 Terra, GPT-6 Luna and Qwen4-Max. Historical usage retains the billed model and rate. Apply the backend enum migration and deploy the backend before releasing clients that send the new model IDs. Compare Ukrainian reflections, summaries and planner extraction on matched examples before rollout.
 
 ## Short AI reflection default — 28 November 2026

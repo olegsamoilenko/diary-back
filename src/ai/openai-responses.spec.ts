@@ -1,4 +1,7 @@
 import { toResponsesRequest } from './utils/openai-responses';
+import { conversationMessages } from './conversation/conversation.context';
+import type { ConversationDto } from './conversation/conversation.dto';
+import { getGrowingPromptCacheMessageIndexes } from './utils/openai-prompt-cache';
 import { describe, expect, it, jest } from '@jest/globals';
 import { AiService, AiResponseRequest } from './ai.service';
 import { AiModel } from '../users/types';
@@ -43,16 +46,15 @@ function fixture({
   model = AiModel.GPT_6_1_TERRA,
 } = {}) {
   const service: any = Object.create(AiService.prototype);
-  const create = jest.fn<(payload: any, options?: any) => Promise<any>>(
-    async (payload: any) => {
-      if (!payload.stream) return finalResponse();
-      return (async function* () {
-        yield { type: 'response.output_text.delta', delta: 'Answer' };
-        yield { type: 'response.completed', response: finalResponse() };
-      })();
-    },
-  );
-  const chat = jest.fn<any>(async () => {
+  type CreateCompletion = (payload: any, options?: any) => Promise<any>;
+  const create = jest.fn<CreateCompletion>(async (payload: any) => {
+    if (!payload.stream) return finalResponse();
+    return (async function* () {
+      yield { type: 'response.output_text.delta', delta: 'Answer' };
+      yield { type: 'response.completed', response: finalResponse() };
+    })();
+  });
+  const chat = jest.fn<CreateCompletion>(async () => {
     const value = {
       choices: [
         {
@@ -90,9 +92,9 @@ function fixture({
           inputTokens: images ? 300 : 0,
           transcriptionCredits: 0,
         });
-        return messages.map((m, i) => ({
+        return messages.map((m) => ({
           ...m,
-          ...(images && i === 2 ? { images: [image] } : {}),
+          ...(images && m.mediaIds?.length ? { images: [image] } : {}),
         }));
       },
     },
@@ -485,6 +487,83 @@ describe('uncapped main response transport', () => {
     });
     expect(request).not.toHaveProperty('max_output_tokens');
   });
+});
+
+describe('standalone Terra conversation cache boundaries', () => {
+  it.each([
+    { memory: true, images: false },
+    { memory: false, images: false },
+    { memory: true, images: true },
+  ])(
+    'replays the second question through the same marked input on turn three (memory=$memory, images=$images)',
+    async ({ memory, images }) => {
+      const f = fixture({ images });
+      const history: ConversationDto['history'] = [];
+      for (const turn of [1, 2, 3]) {
+        const question = `Question ${turn}`;
+        const createdAt = `2026-12-07T10:0${turn}:00Z`;
+        const mediaIds = images ? [`image-${turn}`] : undefined;
+        const { messages } = conversationMessages(
+          'Common',
+          {
+            expectedUserId: 1,
+            conversationId: 'chat',
+            requestId: `request-${turn}`,
+            question,
+            createdAt,
+            mediaIds,
+            timezone: 'UTC',
+            history,
+            omittedTurns: 0,
+            ...(memory && {
+              journalMemoryEnabled: true,
+              journalMemoryContext: 'Saved snapshot',
+            }),
+          },
+          10000,
+          () => 100,
+        );
+        await f.service.executeResponse({
+          ...f.request,
+          mode: 'dialog',
+          messages,
+          cache: {
+            ...f.request.cache,
+            messageIndexes: getGrowingPromptCacheMessageIndexes(
+              messages,
+              memory ? 1 : undefined,
+            ),
+          },
+          runtime: { outputPurpose: 'tier_response' },
+          accounting: {
+            operation: 'generate_conversation_response',
+            cycleComplete: true,
+          },
+        });
+        history.push({ question, createdAt, mediaIds, answer: 'Answer' });
+      }
+      const calls = images ? f.create.mock.calls : f.chat.mock.calls;
+      expect(calls).toHaveLength(3);
+      const [, second, third] = calls.map(([payload]) => payload);
+      const secondMessages = images ? second.input : second.messages;
+      const thirdMessages = images ? third.input : third.messages;
+      const end = secondMessages.findIndex((message: { content: unknown }) =>
+        JSON.stringify(message.content).includes('Question 2'),
+      );
+      expect(end).toBeGreaterThan(0);
+      expect(secondMessages[end].role).toBe('user');
+      expect(secondMessages[end].content.at(-1)).toMatchObject({
+        prompt_cache_breakpoint: { mode: 'explicit' },
+      });
+      expect(secondMessages[end + 1].content).toBe(
+        'The supplied history is the complete conversation so far.',
+      );
+      expect(third.prompt_cache_key).toBe(second.prompt_cache_key);
+      expect(thirdMessages.slice(0, end + 1)).toEqual(
+        secondMessages.slice(0, end + 1),
+      );
+    },
+  );
 });
 
 describe('journal follow-up cache boundaries with a source photo', () => {

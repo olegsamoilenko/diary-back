@@ -2079,11 +2079,11 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
       messages: suppliedMessages,
       response,
       onToken,
-      cache,
       runtime,
       timing,
       accounting,
     } = request;
+    let cache = request.cache;
     const model = normalizeAiModel(request.model);
     const spec = MODEL_REGISTRY[model];
     const outputPurpose =
@@ -2208,6 +2208,25 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
             ? { ...message }
             : { role: message.role, content: message.content },
         );
+    if (
+      model === AiModel.GPT_6_1_TERRA &&
+      accounting.operation === 'generate_conversation_response' &&
+      !runtime?.webSearchDone
+    ) {
+      // conversationMessages ends with the history notice and the current question.
+      // Media resolution needs the question last. On the wire, mark the next
+      // user input after each completed answer so both Terra transports can reuse it.
+      const [historyNotice] = resolvedMessages.splice(-2, 1);
+      resolvedMessages.push(historyNotice);
+      if (cache?.messageIndexes) {
+        cache = {
+          ...cache,
+          messageIndexes: cache.messageIndexes.map((index) =>
+            resolvedMessages[index].role === 'assistant' ? index + 1 : index,
+          ),
+        };
+      }
+    }
     const canSearch =
       outputPurpose === 'tier_response' &&
       !runtime?.webSearchDone &&
@@ -2472,6 +2491,7 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
       runtime?.signal?.throwIfAborted();
       const next = await this.executeTextResponse({
         ...request,
+        cache,
         messages: [
           ...resolvedMessages.filter(
             (message) => message.content !== WEB_SEARCH_INSTRUCTIONS,
