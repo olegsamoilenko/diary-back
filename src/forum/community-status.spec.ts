@@ -3,6 +3,7 @@ jest.mock('expo-server-sdk', () => ({ Expo: class {} }));
 import { ForumController } from './controllers/forum.controller';
 import { ForumUserRestrictionsService } from './services/forum-user-restrictions.service';
 import { CommunityGateway } from './gateway/community.gateway';
+import { Subject } from 'rxjs';
 
 describe('combined community status and restriction notifications', () => {
   it('reads unread and restriction for the authenticated user in one endpoint', async () => {
@@ -34,6 +35,37 @@ describe('combined community status and restriction notifications', () => {
     expect(emit).toHaveBeenCalledWith('community_changed', {
       restrictionChanged: true,
     });
+  });
+
+  it('delivers journal revocation to the removed device before closing its sockets', () => {
+    const deviceDisconnected = new Subject<{
+      userId: number;
+      deviceId: string;
+    }>();
+    const gateway = new CommunityGateway(
+      {} as any,
+      {
+        deviceDisconnected,
+        journalDevicesChanged: new Subject(),
+        credentialsChanged: new Subject(),
+        settingsChanged: new Subject(),
+      } as any,
+    );
+    const room = { emit: jest.fn(), disconnectSockets: jest.fn() };
+    const server = { in: jest.fn(() => room) };
+    gateway.afterInit(server as any);
+    const target = { userId: 7, deviceId: 'tablet' };
+    deviceDisconnected.next(target);
+    expect(server.in).toHaveBeenCalledWith('device:7:tablet');
+    expect(room.emit).toHaveBeenNthCalledWith(
+      1,
+      'journal_device_disconnected',
+      target,
+    );
+    expect(room.emit.mock.invocationCallOrder[0]).toBeLessThan(
+      room.disconnectSockets.mock.invocationCallOrder[0],
+    );
+    gateway.onModuleDestroy();
   });
 
   function setup(active: any = null) {

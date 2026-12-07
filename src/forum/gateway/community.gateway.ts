@@ -36,6 +36,7 @@ export class CommunityGateway implements OnGatewayConnection {
     this.changes.add(
       this.usersService.deviceDisconnected.subscribe(({ userId, deviceId }) => {
         const room = server.in(`device:${userId}:${deviceId}`);
+        room.emit('journal_device_disconnected', { userId, deviceId });
         room.emit('settings_changed');
         room.disconnectSockets(true);
       }),
