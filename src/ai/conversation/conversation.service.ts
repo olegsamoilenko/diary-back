@@ -157,7 +157,13 @@ export class ConversationService {
         }),
         openAiPrefix: system,
         anthropicPrefix: system,
-        messageIndexes: getGrowingPromptCacheMessageIndexes(messages),
+        // The opt-in snapshot is the first message after the stable system prompt.
+        messageIndexes: getGrowingPromptCacheMessageIndexes(
+          messages,
+          dto.journalMemoryEnabled === true && dto.journalMemoryContext?.trim()
+            ? 1
+            : undefined,
+        ),
       },
       accounting: {
         traceId: dto.requestId,

@@ -475,6 +475,57 @@ describe('standalone conversation provider lifecycle', () => {
       previous = current;
     }
   });
+  it('reuses the journal memory breakpoint from the first turn on the second', async () => {
+    const f = setup();
+    const first = {
+      ...dto,
+      journalMemoryEnabled: true,
+      journalMemoryContext: 'Three blue cards',
+    };
+    await f.service.reply(7, first, f.stream);
+    await f.service.reply(
+      7,
+      {
+        ...first,
+        requestId: 'follow-up',
+        createdAt: '2026-10-02T11:00:00Z',
+        question: 'What colour?',
+        history: [
+          {
+            question: first.question,
+            answer: 'Answer',
+            createdAt: first.createdAt,
+          },
+        ],
+      },
+      f.stream,
+    );
+    const [previous, current] = f.ai.executeResponse.mock.calls.map(
+      ([request]) => request as AiResponseRequest,
+    );
+    expect(previous.cache!.messageIndexes).toEqual([1]);
+    expect(current.cache!.messageIndexes).toEqual([1, 3]);
+    expect(current.cache!.key).toBe(previous.cache!.key);
+    expect(current.messages.slice(0, 2)).toEqual(previous.messages.slice(0, 2));
+    expect(current.messages[1].content).toContain(first.journalMemoryContext);
+    expect(current.messages.at(-1)!.content).toContain('What colour?');
+    for (const request of [previous, current]) {
+      expect(
+        buildAnthropicPromptCachePayload(
+          request.messages,
+          request.cache!.anthropicPrefix,
+          request.cache!.messageIndexes,
+        ).messages[0].content,
+      ).toMatchObject([{ cache_control: { type: 'ephemeral' } }]);
+      expect(
+        addExplicitPromptCacheBreakpoint(
+          request.messages,
+          request.cache!.openAiPrefix!,
+          request.cache!.messageIndexes,
+        )[1].content,
+      ).toMatchObject([{ prompt_cache_breakpoint: { mode: 'explicit' } }]);
+    }
+  });
   it('rejects duplicate request without a second paid provider call', async () => {
     const f = setup();
     f.cycles.claimExecution.mockResolvedValue(false);
