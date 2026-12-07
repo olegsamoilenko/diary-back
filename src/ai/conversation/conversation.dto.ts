@@ -36,7 +36,7 @@ export class ConversationTurnDto {
   @IsISO8601() createdAt!: string;
 }
 
-/** Conversation history plus shared actions; no diary/profile or general memory. */
+/** Journal memory is explicitly opt-in per conversation. */
 export class ConversationDto {
   @IsOptional() @IsBoolean() imageGenerationSupported?: boolean;
   @IsOptional() @IsBoolean() imageReferencesSupported?: boolean;
@@ -49,6 +49,8 @@ export class ConversationDto {
   @IsOptional() @IsBoolean() reminderRecurrenceSupported?: boolean;
   @IsOptional() @IsBoolean() webSearchSupported?: boolean;
   @IsOptional() @IsBoolean() completeHistory?: boolean;
+  @IsOptional() @IsBoolean() journalMemoryEnabled?: boolean;
+  @IsOptional() @IsString() @MaxLength(1500000) journalMemoryContext?: string;
   @IsOptional() @IsString() @MaxLength(1500000) dialogContext?: string;
   @IsOptional() @IsISO8601() contextCreatedAt?: string;
   @IsOptional()

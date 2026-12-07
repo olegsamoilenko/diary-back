@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 import { describe, expect, it } from '@jest/globals';
-import { conversationMessages } from './conversation.context';
+import {
+  buildConversationTask,
+  conversationMessages,
+} from './conversation.context';
 import { ConversationDto } from './conversation.dto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -22,6 +25,32 @@ const request: ConversationDto = {
   })),
 };
 describe('standalone conversation context', () => {
+  it.each([undefined, false, true])(
+    'gates recalled material on explicit consent (%s)',
+    (enabled) => {
+      const task = buildConversationTask(500, false, false, undefined, enabled);
+      const { messages } = conversationMessages(
+        task.instructions,
+        {
+          ...request,
+          journalMemoryEnabled: enabled,
+          journalMemoryContext: 'Agreed next step from a check-in',
+        },
+        100,
+        (items) => items.length,
+      );
+      const recalled = messages.filter((m) =>
+        m.content.includes('Agreed next step'),
+      );
+      expect(recalled).toHaveLength(enabled ? 1 : 0);
+      if (enabled) {
+        expect(recalled[0].role).toBe('user');
+        expect(task.instructions).toContain('Diary memory is enabled');
+      } else {
+        expect(task.instructions).toContain('This chat only');
+      }
+    },
+  );
   it.each([
     ['2026-11-21T22:39:00Z', 'Europe/Kyiv', '2026-11-22 00:39', '2026-11-23'],
     [

@@ -58,6 +58,7 @@ export class ConversationService {
     const system = buildResponseSystemPrompt({
       mode: 'dialog',
       identity: 'conversation',
+      journalMemoryEnabled: dto.journalMemoryEnabled === true,
       uiLocale: user.settings.lang,
       sharedBlocks: { developerMarker: false },
       imageReferences: dto.imageReferencesSupported === true,
@@ -100,6 +101,7 @@ export class ConversationService {
             : dto.plannerChangesSupported === true),
         dto.plannerCreationSupported === true,
         dto.plannerCreationVersion,
+        dto.journalMemoryEnabled === true,
       ),
     });
     const { messages, omittedTurns } = conversationMessages(

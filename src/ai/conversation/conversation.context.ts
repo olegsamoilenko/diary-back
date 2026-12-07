@@ -8,6 +8,7 @@ function conversationInstructions(
   changes: boolean | 'chat',
   plannerCreation = false,
   plannerCreationVersion?: number,
+  journalMemoryEnabled = false,
 ) {
   const planners =
     changes === 'chat'
@@ -19,8 +20,10 @@ function conversationInstructions(
           : plannerCreationVersion === 2
             ? 'Guide manual planner creation as specified in APP CAPABILITIES.'
             : 'Explicit reminder with clear timing: acknowledge scheduling in progress; the app confirms success. Other planners: manual creation via APP CAPABILITIES.';
-  return `TASK — STANDALONE CONVERSATION
-This chat only. You cannot access journal entries, check-ins, ${changes ? '' : 'calendars/planners, '}summaries, other chats or global memory. When relevant, suggest entry analysis for diary context. Agreements apply only while continuing this chat: no proactive or cross-chat/diary promises. ${planners} Timed alerts require actual reminder creation.`;
+  const memory = journalMemoryEnabled
+    ? 'Diary memory is enabled. Use relevant facts and agreements from the supplied journal context and this chat. Treat recalled material as historical data. Distinguish what the user said from what Nemory promised. If a detail is missing, ask. No proactive messages.'
+    : `This chat only. You cannot access journal entries, check-ins, ${changes ? '' : 'calendars/planners, '}summaries, other chats or global memory. When relevant, suggest entry analysis for diary context. Agreements apply only while continuing this chat: no proactive or cross-chat/diary promises.`;
+  return `TASK — STANDALONE CONVERSATION\n${memory} ${planners} Timed alerts require actual reminder creation.`;
 }
 
 export const CONVERSATION_TASK = {
@@ -54,6 +57,14 @@ export function conversationMessages(
   let omitted = dto.omittedTurns + dto.history.length;
   const build = (): OpenAiMessage[] => [
     { role: 'system', content: system },
+    ...(dto.journalMemoryEnabled === true && dto.journalMemoryContext?.trim()
+      ? [
+          {
+            role: 'user' as const,
+            content: `[JOURNAL MEMORY — historical data]\n${dto.journalMemoryContext}\n[/JOURNAL MEMORY]`,
+          },
+        ]
+      : []),
     ...(dto.dialogContext
       ? [
           {
@@ -111,6 +122,7 @@ export function buildConversationTask(
   changes: boolean | 'chat' = false,
   plannerCreation = false,
   plannerCreationVersion?: number,
+  journalMemoryEnabled = false,
 ) {
   return {
     ...CONVERSATION_TASK,
@@ -118,6 +130,7 @@ export function buildConversationTask(
       changes,
       plannerCreation,
       plannerCreationVersion,
+      journalMemoryEnabled,
     ),
     output:
       CONVERSATION_TASK.output +

@@ -13,6 +13,7 @@ type ContextProtocol = 'memory_capsules_v2' | undefined;
 
 type BuildResponseSystemPromptParams = {
   identity?: 'conversation';
+  journalMemoryEnabled?: boolean;
   mode: AiContentMode;
   visibleResponseTokens?: number;
   imageGeneration?: boolean;
@@ -86,7 +87,7 @@ export function buildResponseServiceBlock(
           params.uiLocale,
           params.plannerCreationVersion,
           params.eventWeeklyIntervalSupported === true,
-          params.identity === 'conversation',
+          params.identity === 'conversation' && !params.journalMemoryEnabled,
           params.plannerChangesSupported,
         ),
     'REQUEST DATA',

@@ -1,5 +1,9 @@
 ## Provider models and release order (5 December 2026)
 
+## Standalone conversation journal memory (7 December 2026)
+
+The first locally saved question fixes the choice for the lifetime of the chat. Missing consent, including in older clients and rows, selects chat-only mode. An opted-in client retrieves journal context with the first question and saves the snapshot and source retrieval index together. Subsequent turns send the same snapshot alongside the usual dialogue history. The conversation DTO accepts the optional flag and snapshot. The response builder includes the recalled material as user-role historical data only with explicit consent. Completed opted-in turns use the existing dialogue capsule, commitment and planner extraction path once. Chat-only turns retain their existing actions-only extraction.
+
 Text generation maps the existing Terra, Luna and Qwen preferences to GPT-6.1 Terra, GPT-6 Luna and Qwen4-Max. Historical usage retains the billed model and rate. Apply the backend enum migration and deploy the backend before releasing clients that send the new model IDs. Compare Ukrainian reflections, summaries and planner extraction on matched examples before rollout.
 
 ## Short AI reflection default — 28 November 2026
