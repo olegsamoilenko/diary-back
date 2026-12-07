@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { isCheckinButtonId } from './checkin-settings';
 
 const shared = [
   'conversations',
@@ -69,6 +70,13 @@ type Section =
   | 'navigationTabs';
 function valid(section: Section, key: string, value: unknown) {
   if (section === 'navigationTabs') {
+    if (key === 'checkinMenuOrder')
+      return (
+        Array.isArray(value) &&
+        value.length <= 116 &&
+        new Set(value).size === value.length &&
+        value.every(isCheckinButtonId)
+      );
     if (key === 'order')
       return (
         Array.isArray(value) &&

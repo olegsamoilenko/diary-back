@@ -2,6 +2,17 @@ import { describe, expect, it } from '@jest/globals';
 import { parseFeedDisplay } from './feed-display';
 
 describe('feed display settings', () => {
+  it('accepts custom and fixed check-in buttons but rejects duplicates and scheduled slots', () => {
+    const parse = (checkinMenuOrder: string[]) =>
+      parseFeedDisplay({
+        section: 'navigationTabs',
+        changes: { checkinMenuOrder },
+      });
+    const ids = ['custom:12345678-1234-4123-8123-123456789abc', 'daily'];
+    expect(parse(ids).changes).toEqual({ checkinMenuOrder: ids });
+    expect(() => parse(['daily', 'daily'])).toThrow();
+    expect(() => parse(['morning'])).toThrow();
+  });
   it('accepts independent filters and restricts scrolling to calendar', () => {
     expect(
       parseFeedDisplay({

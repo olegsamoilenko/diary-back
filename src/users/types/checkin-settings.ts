@@ -86,6 +86,14 @@ const METRICS = [
 ];
 const uuid =
   /^custom:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function isCheckinButtonId(id: unknown): boolean {
+  return (
+    typeof id === 'string' &&
+    id !== 'morning' &&
+    id !== 'beforeSleep' &&
+    (Object.hasOwn(DEFAULT_QUESTIONS, id) || uuid.test(id))
+  );
+}
 function invalid(): never {
   throw new BadRequestException('Invalid check-in settings');
 }
