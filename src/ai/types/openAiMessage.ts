@@ -4,6 +4,8 @@ import type { TimeContext } from './date';
 export type OpenAiMessage = {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  /** Keep the provider's input blocks identical when a cache marker moves forward. */
+  stableInputBlocks?: boolean;
   /** Explicit opt-in references to private, owner-checked prepared media. */
   mediaIds?: string[];
   /** Server-only resolved images. Client values are discarded before dispatch. */

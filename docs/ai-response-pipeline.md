@@ -12,6 +12,8 @@ In an opted-in standalone conversation, the saved journal context follows the sy
 
 For standalone Terra chats, media resolution processes the current question in its original final position. The request then places the question before the history notice. Chat Completions (text) and Responses (images) both mark the user input following each of the two most recent answers. The next turn can replay the previous question through that same boundary, including its attachments.
 
+When an older question loses its explicit marker, its text still uses the same content blocks. Image messages also retain their trailing attachment text. This keeps the earlier input identical apart from cache metadata as the two marked positions advance.
+
 Text generation maps the existing Terra, Luna and Qwen preferences to GPT-6.1 Terra, GPT-6 Luna and Qwen4-Max. Historical usage retains the billed model and rate. Apply the backend enum migration and deploy the backend before releasing clients that send the new model IDs. Compare Ukrainian reflections, summaries and planner extraction on matched examples before rollout.
 
 ## Short AI reflection default — 28 November 2026

@@ -9,11 +9,13 @@ export function openAiMediaMessages(
   return marked.map((message, index) => {
     const { role, content } = message;
     const images = messages[index].images;
-    if (!images?.length) return { role, content };
+    const stableInputBlocks = messages[index].stableInputBlocks;
     const blocks =
       typeof content === 'string'
         ? [{ type: 'text' as const, text: content }]
         : content;
+    if (!images?.length)
+      return { role, content: stableInputBlocks ? blocks : content };
     // A marked text block is the last text BEFORE the images. Move its marker
     // to a trailing text block so the complete attachment is cached as well.
     const last = blocks[blocks.length - 1];
@@ -36,12 +38,12 @@ export function openAiMediaMessages(
             },
           },
         ]),
-        ...(breakpoint
+        ...(breakpoint || stableInputBlocks
           ? [
               {
                 type: 'text' as const,
                 text: '[End of attachments]',
-                prompt_cache_breakpoint: breakpoint,
+                ...(breakpoint && { prompt_cache_breakpoint: breakpoint }),
               },
             ]
           : []),

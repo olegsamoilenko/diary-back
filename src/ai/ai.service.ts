@@ -2217,6 +2217,9 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
       // Media resolution needs the question last. On the wire, mark the next
       // user input after each completed answer so both Terra transports can reuse it.
       const [historyNotice] = resolvedMessages.splice(-2, 1);
+      for (const message of resolvedMessages) {
+        if (message.role === 'user') message.stableInputBlocks = true;
+      }
       resolvedMessages.push(historyNotice);
       if (cache?.messageIndexes) {
         cache = {

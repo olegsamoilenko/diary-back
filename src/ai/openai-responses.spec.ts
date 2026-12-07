@@ -495,11 +495,11 @@ describe('standalone Terra conversation cache boundaries', () => {
     { memory: false, images: false },
     { memory: true, images: true },
   ])(
-    'replays the second question through the same marked input on turn three (memory=$memory, images=$images)',
+    'preserves cacheable input across seven turns (memory=$memory, images=$images)',
     async ({ memory, images }) => {
       const f = fixture({ images });
       const history: ConversationDto['history'] = [];
-      for (const turn of [1, 2, 3]) {
+      for (let turn = 1; turn <= 7; turn++) {
         const question = `Question ${turn}`;
         const createdAt = `2026-12-07T10:0${turn}:00Z`;
         const mediaIds = images ? [`image-${turn}`] : undefined;
@@ -543,7 +543,7 @@ describe('standalone Terra conversation cache boundaries', () => {
         history.push({ question, createdAt, mediaIds, answer: 'Answer' });
       }
       const calls = images ? f.create.mock.calls : f.chat.mock.calls;
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(7);
       const [, second, third] = calls.map(([payload]) => payload);
       const secondMessages = images ? second.input : second.messages;
       const thirdMessages = images ? third.input : third.messages;
@@ -562,6 +562,27 @@ describe('standalone Terra conversation cache boundaries', () => {
       expect(thirdMessages.slice(0, end + 1)).toEqual(
         secondMessages.slice(0, end + 1),
       );
+      for (let i = 1; i < calls.length - 1; i++) {
+        const previous = calls[i][0];
+        const next = calls[i + 1][0];
+        const messages = images ? previous.input : previous.messages;
+        const boundary = messages.findLastIndex(
+          (message: { content: unknown }) =>
+            JSON.stringify(message.content).includes(
+              '"prompt_cache_breakpoint"',
+            ),
+        );
+        expect(boundary).toBeGreaterThan(0);
+        expect(JSON.stringify(messages[boundary])).toContain(
+          `Question ${i + 1}`,
+        );
+        const prefix = (payload: object) =>
+          summarizeAiCacheRequest(payload)
+            .messages.slice(0, boundary + 1)
+            .map(({ contentHash }) => contentHash);
+        expect(next.prompt_cache_key).toBe(previous.prompt_cache_key);
+        expect(prefix(next)).toEqual(prefix(previous));
+      }
     },
   );
 });
