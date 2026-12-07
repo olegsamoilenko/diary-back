@@ -1,5 +1,9 @@
 ## Provider models and release order (5 December 2026)
 
+## Durable user facts from dialogue turns (7 December 2026)
+
+The V2 dialog extraction request opts in by sending `knownDurableFacts` (an empty array is valid). Only then can the same capsule response include an additional top-level `durableUserFacts` array. The existing `user.userMemory` remains a list of strings local to the turn. Legacy requests retain their prompt and wire shape. Mobile stores eligible facts with the user's message in the capsule transaction and checks active memory for duplicates. The first question of a memory-enabled standalone chat already saves its durable facts during initial entry-style retrieval. Isolated conversations use their actions-only route.
+
 ## Standalone conversation journal memory (7 December 2026)
 
 The first locally saved question fixes the choice for the lifetime of the chat. Missing consent, including in older clients and rows, selects chat-only mode. An opted-in client retrieves journal context with the first question and saves the snapshot and source retrieval index together. Subsequent turns send the same snapshot alongside the usual dialogue history. The conversation DTO accepts the optional flag and snapshot. The response builder includes the recalled material as user-role historical data only with explicit consent. Completed opted-in turns use the existing dialogue capsule, commitment and planner extraction path once. Chat-only turns retain their existing actions-only extraction.

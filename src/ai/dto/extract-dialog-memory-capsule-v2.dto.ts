@@ -19,6 +19,14 @@ import {
 import { WithExtractionAudioContextDto } from './extraction-audio-context.dto';
 
 export class ExtractDialogMemoryCapsuleV2Dto extends WithExtractionAudioContextDto {
+  /** Presence opts into durable facts. Legacy callers omit this field. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(24)
+  @IsString({ each: true })
+  @MaxLength(800, { each: true })
+  knownDurableFacts?: string[];
+
   @IsOptional() @IsString() @MaxLength(60000) plannerContext?: string;
   @IsOptional()
   @IsArray()

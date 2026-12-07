@@ -105,6 +105,78 @@ describe('AiService memory capsule V2 normalization', () => {
       .mockResolvedValueOnce(repair as never);
     return subject;
   }
+  it.each([
+    { knownDurableFacts: undefined },
+    { knownDurableFacts: [] },
+    { knownDurableFacts: ['Already known'] },
+  ])(
+    'preserves the legacy dialog contract and enables durable facts only on request (%j)',
+    async ({ knownDurableFacts }) => {
+      const fact = {
+        kind: 'preference',
+        topic: 'work',
+        content: 'Prefers one next step',
+        importance: 4,
+      };
+      const subject = replacementService(
+        {
+          user: { text: 'One step helps', userMemory: ['One step helps'] },
+          assistant: { text: 'Understood' },
+          durableUserFacts: [
+            fact,
+            fact,
+            { ...fact, importance: 1, content: 'Low signal' },
+          ],
+        },
+        {},
+      );
+      const dto = plainToInstance(ExtractDialogMemoryCapsuleV2Dto, {
+        userText: 'I always prefer one next step.',
+        assistantText: 'Understood.',
+        ...(knownDurableFacts ? { knownDurableFacts } : {}),
+      });
+      expect(
+        await validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+      ).toEqual([]);
+      const result = await subject.extractDialogMemoryCapsuleV2(1, dto);
+      expect(subject.runMemoryCapsuleExtraction).toHaveBeenCalledTimes(1);
+      expect(result.user.userMemory).toEqual(['One step helps']);
+      const prompt = JSON.stringify(
+        subject.runMemoryCapsuleExtraction.mock.calls[0],
+      );
+      if (knownDurableFacts) {
+        expect(result.durableUserFacts).toEqual([fact]);
+        expect(prompt).toContain('KNOWN FACTS');
+        expect(prompt).toContain('DURABLE MEMORY SELECTION');
+      } else {
+        expect(result).not.toHaveProperty('durableUserFacts');
+        expect(prompt).not.toContain('durableUserFacts');
+      }
+    },
+  );
+  it('keeps developer-marked turns out of durable memory even if the model proposes facts', async () => {
+    const subject = replacementService(
+      {
+        user: {},
+        assistant: { text: 'OK' },
+        durableUserFacts: [
+          {
+            kind: 'fact',
+            topic: 'work',
+            content: 'Should not persist',
+            importance: 5,
+          },
+        ],
+      },
+      {},
+    );
+    const result = await subject.extractDialogMemoryCapsuleV2(1, {
+      userText: 'soniac, example only',
+      assistantText: 'OK',
+      knownDurableFacts: [],
+    });
+    expect(result.durableUserFacts).toEqual([]);
+  });
   async function replacementExtract(subject: any, adapter: string) {
     const dto = {
       userText:

@@ -153,6 +153,7 @@ export type DialogAssistantMemoryCapsuleV2 = {
 };
 
 export type ExtractDialogMemoryCapsuleV2Response = {
+  durableUserFacts?: ProposedMemoryItem[];
   plannerCreationDiagnostic?: import('../utils/planner-creations').PlannerCreationDiagnostic;
   plannerCreationError?: 'CLARIFICATION_REQUIRED';
   plannerCreationQuestion?: string;

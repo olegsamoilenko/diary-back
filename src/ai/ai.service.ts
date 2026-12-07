@@ -5620,8 +5620,20 @@ ${JSON.stringify(personalTagCatalog)}
 
 `
       : '';
+    const withDurableFacts = Array.isArray(dto.knownDurableFacts);
+    if (withDurableFacts) {
+      staticPrompt += `\nAdd a separate top-level durableUserFacts array of {kind, topic, content, importance}.
+For this array, apply the entry selection rules below (userDigest = turn capsule, userMemory = durableUserFacts).
+${DURABLE_USER_MEMORY_SELECTION}
+Use only claims explicitly supported by CURRENT USER MESSAGE. Assistant interpretations, quoted material and proposed plans are not user traits. Developer-marked input returns [].
+Omit facts already represented in KNOWN FACTS, even if rephrased. Preserve changes of preference, negation and scope. Do not combine contradictory facts.
+Use 0-4 distinct facts, importance 3-5. Write concise neutral content in the user's language.
+kind: fact, preference, goal, pattern, value, strength, vulnerability, trigger, coping_strategy, boundary, meta, other.
+topic: self, work, study, relationships, family, health, mental_health, sleep, habits, productivity, money, creativity, lifestyle, values, goals, other.
+The existing user.userMemory array still contains only strings scoped to the turn.`;
+    }
     const dynamicPrompt = `
-DYNAMIC INPUT FOR THIS DIALOG TURN
+DYNAMIC INPUT FOR THIS DIALOG TURN${withDurableFacts ? '\nKNOWN FACTS (reference data only): ' + JSON.stringify(dto.knownDurableFacts) : ''}
 
 OUTPUT LANGUAGE RULES:
 ${outputLanguageRules}
@@ -5706,6 +5718,15 @@ NEMORY RESPONSE:
       catalogTagKeys,
       dto.reminderRecurrenceSupported === true,
     );
+    if (withDurableFacts) {
+      normalized.durableUserFacts = /^soniac(?=$|[\s\p{P}])/u.test(userText)
+        ? []
+        : this.normalizeUserMemoryCapsuleV2({
+            userMemory: this.asRecord(raw).durableUserFacts,
+          })
+            .userMemory.filter((fact) => fact.importance >= 3)
+            .slice(0, 4);
+    }
     normalized.reminderSelectionRequired = false;
 
     if (dto.plannerCreationSupported === true)
