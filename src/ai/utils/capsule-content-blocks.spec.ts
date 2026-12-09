@@ -65,32 +65,49 @@ describe('source capsule evidence', () => {
     expect(result).toContain('not a daily aggregate');
     expect(withSourceObservation('Unknown date', {})).toBe('Unknown date');
   });
-  it('uses Luna and the supplied historical date, even when configured memory model differs', async () => {
-    const service: any = Object.create(AiService.prototype);
-    service.buildMemoryCapsuleOutputRules = jest.fn(async () => 'Language: uk');
-    service.runMemoryCapsuleExtraction = jest.fn(async () => ({
-      userDigest: '1. Sent the draft. 2. A walk is planned, not completed.',
-      userMemory: [],
-    }));
-    const result = await service.extractUserMemoryDetailsV2(1, {
-      text: 'Sent the draft. Tomorrow I plan to walk.',
-      sourceType: 'entry',
-      sourceAt: '2026-09-07T12:00:00Z',
-      timezone: 'Europe/Kiev',
-      structuredContext: {
-        mood: '🙂',
-        metrics: [{ name: 'Energy', value: 3, scale: [1, 5] }],
-      },
-    });
-    const call = service.runMemoryCapsuleExtraction.mock.calls[0];
-    expect(call[6].modelOverride).toBe(AiModel.GPT_6_LUNA);
-    expect(call[1]).toContain('SOURCE TIMESTAMP: 2026-09-07T12:00:00Z');
-    expect(call[1]).toContain('Completing one checklist item');
-    expect(call[1]).not.toContain('600 characters');
-    expect(result.userDigest).toContain('Energy: 3/5');
-    expect(call[1]).toContain('Do NOT repeat that metadata');
-    expect(result.userDigest).toContain('walk is planned, not completed');
-  });
+  const original = 'Sent the draft. Tomorrow I plan to walk.';
+  it.each([
+    [
+      '1. Sent the draft. 2. A walk is planned for tomorrow, not completed.',
+      original,
+    ],
+    [
+      'Draft sent. Walk planned tomorrow.',
+      'Draft sent. Walk planned tomorrow.',
+    ],
+  ])(
+    'uses Luna and the historical date, saving the shorter wording for candidate "%s"',
+    async (candidate, expectedText) => {
+      const service: any = Object.create(AiService.prototype);
+      service.buildMemoryCapsuleOutputRules = jest.fn(
+        async () => 'Language: uk',
+      );
+      service.runMemoryCapsuleExtraction = jest.fn(async () => ({
+        userDigest: candidate,
+        userMemory: [],
+      }));
+      const result = await service.extractUserMemoryDetailsV2(1, {
+        text: original,
+        sourceType: 'entry',
+        sourceAt: '2026-09-07T12:00:00Z',
+        timezone: 'Europe/Kiev',
+        structuredContext: {
+          mood: '🙂',
+          metrics: [{ name: 'Energy', value: 3, scale: [1, 5] }],
+        },
+      });
+      const call = service.runMemoryCapsuleExtraction.mock.calls[0];
+      expect(call[6].modelOverride).toBe(AiModel.GPT_6_LUNA);
+      expect(call[1]).toContain('SOURCE TIMESTAMP: 2026-09-07T12:00:00Z');
+      expect(call[1]).toContain('Completing one checklist item');
+      expect(call[1]).not.toContain('600 characters');
+      expect(result.userDigest).toContain('Energy: 3/5');
+      expect(call[1]).toContain('Do NOT repeat that metadata');
+      expect(result.userDigest.split('[/SOURCE_OBSERVATION]\n')[1]).toBe(
+        expectedText,
+      );
+    },
+  );
   it('keeps reversed custom scale meanings and compact text from current clients', () => {
     const expected = 'Pain relief: 2/5 (1: Severe pain; 5: No pain)';
     expect(
