@@ -380,6 +380,26 @@ export class UsersController {
     );
   }
 
+  @Post('me/delete-account')
+  @UseGuards(AuthGuard('jwt'))
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: seconds(300) } })
+  async deleteOwnAccount(
+    @ActiveUserData() user: ActiveUserDataT,
+    @Headers('x-journal-device-proof') proof: string,
+    @Body() body: { code: string; proof?: string },
+  ) {
+    return this.usersService.deleteAccountByVerificationCode(
+      user.email,
+      body.code,
+      {
+        id: user.id,
+        deviceId: user.deviceId,
+        proof: body.proof ?? proof,
+      },
+    );
+  }
+
   @Delete(':id')
   @UseGuards(AuthGuard('admin-jwt'))
   async deleteUser(@Param('id', ParseIntPipe) id: number, @Req() req: Request) {

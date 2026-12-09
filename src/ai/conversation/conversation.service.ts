@@ -1,3 +1,4 @@
+import { readJournalHistory } from '../utils/journal-history';
 import { imageGenerationEnabled } from '../media/image-generation.policy';
 import { writeContextAudit } from '../../logs/context-audit';
 import { responseVisibleTokens } from '../utils/response-length';
@@ -13,7 +14,7 @@ import { SubscriptionUsageService } from 'src/subscriptions/subscription-usage.s
 import { normalizeAiModel } from 'src/users/types';
 import { BasePlanIds } from 'src/plans/types';
 import { TokenType } from 'src/tokens/types';
-import { buildResponseSystemPrompt } from '../utils/response-system-prompt';
+import { buildConversationSystemPrompt } from '../utils/response-system-prompt';
 import {
   buildOpenAiPromptCacheKey,
   getGrowingPromptCacheMessageIndexes,
@@ -22,6 +23,7 @@ import { MODEL_REGISTRY } from '../types/providers';
 import { analysisLocalTime } from '../periodic-analysis/periodic-analysis.context';
 import type { AnalysisStream } from '../periodic-analysis/periodic-analysis.service';
 import type { ConversationDto } from './conversation.dto';
+import type { OpenAiMessage } from '../types';
 import {
   buildConversationTask,
   conversationMessages,
@@ -55,7 +57,7 @@ export class ConversationService {
     const languageBlock = this.ai.buildLanguageBlock(
       user.settings.conversationLanguage,
     );
-    const system = buildResponseSystemPrompt({
+    const { system, plannerExecution } = buildConversationSystemPrompt({
       mode: 'dialog',
       identity: 'conversation',
       journalMemoryEnabled: dto.journalMemoryEnabled === true,
@@ -104,17 +106,41 @@ export class ConversationService {
         dto.journalMemoryEnabled === true,
       ),
     });
-    const { messages, omittedTurns } = conversationMessages(
+    // Media resolution expects the question last; Terra subsequently moves
+    // this request-only history notice behind it, outside the cached prefix.
+    const withPlannerExecution = (items: OpenAiMessage[]) =>
+      plannerExecution
+        ? items.map((item, i) =>
+            i === items.length - 2
+              ? {
+                  ...item,
+                  content: `${item.content}\n\n[RESPONSE_TASK]\n${plannerExecution}\n[/RESPONSE_TASK]`,
+                }
+              : item,
+          )
+        : items;
+    const journalHistory = dto.journalMemoryEnabled
+      ? readJournalHistory(dto.journalMemoryContext)
+      : null;
+    // The opt-in snapshot follows the system prompt. Count the actual role sequence.
+    const expandJournal = (items: OpenAiMessage[]) =>
+      journalHistory ? [items[0], ...journalHistory, ...items.slice(2)] : items;
+    const { messages: history, omittedTurns } = conversationMessages(
       system,
       dto,
       limit,
-      (items) =>
-        this.ai.countStringTokens(
-          items.map((item) => item.content),
-          model,
-        ) +
-        items.length * 8,
+      (items) => {
+        const expanded = withPlannerExecution(expandJournal(items));
+        return (
+          this.ai.countStringTokens(
+            expanded.map((item) => item.content),
+            model,
+          ) +
+          expanded.length * 8
+        );
+      },
     );
+    const messages = withPlannerExecution(expandJournal(history));
     stream.signal.throwIfAborted();
     writeContextAudit('conversation.context.assembled', {
       traceId: dto.requestId,
@@ -157,11 +183,11 @@ export class ConversationService {
         }),
         openAiPrefix: system,
         anthropicPrefix: system,
-        // The opt-in snapshot is the first message after the stable system prompt.
+        // Cache through the last message of the frozen journal snapshot.
         messageIndexes: getGrowingPromptCacheMessageIndexes(
           messages,
           dto.journalMemoryEnabled === true && dto.journalMemoryContext?.trim()
-            ? 1
+            ? (journalHistory?.length ?? 1)
             : undefined,
         ),
       },

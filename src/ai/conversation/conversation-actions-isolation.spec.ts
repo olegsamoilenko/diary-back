@@ -128,8 +128,40 @@ describe('isolated conversation action extraction', () => {
     expect(result.plannerCreations).toEqual([]);
     expect(result.commitments).toEqual([]);
     expect(ai.repairMissingCommitmentV2).not.toHaveBeenCalled();
-    expect(ai.runMemoryCapsuleExtraction).toHaveBeenCalledTimes(1);
-    expect(ai.completeAiPromptUsageCycle).toHaveBeenCalled();
+    expect(ai.runMemoryCapsuleExtraction).not.toHaveBeenCalled();
+    expect(ai.completeAiPromptUsageCycle).toHaveBeenCalledWith(
+      undefined,
+      'extract_nemory_actions',
+    );
+  });
+  it('reuses only the isolated planner instructions when the exchange and audio references change', async () => {
+    const { ai, call } = setup({});
+    delete ai.buildMemoryCapsuleOutputRules;
+    for (const id of ['first', 'second']) {
+      await call({
+        text: `Source ${id}`,
+        userText: `Request ${id}`,
+        allowedPlannerAudioIds: [`audio-${id}`],
+      });
+    }
+    const prefixes = ai.runMemoryCapsuleExtraction.mock.calls.map(
+      (args: unknown[]) => {
+        const prompt = args[1] as {
+          staticPrompt: string;
+          dynamicPrompt: string;
+        };
+        expect(args[3]).toBe('extract_nemory_actions');
+        expect(args[6]).toMatchObject({
+          sourceType: 'dialog',
+          cacheStaticPrefix: true,
+        });
+        expect(prompt.dynamicPrompt).toMatch(/audio-(first|second)/);
+        expect(prompt.dynamicPrompt).toMatch(/Request (first|second)/);
+        expect(prompt.dynamicPrompt).toMatch(/Source (first|second)/);
+        return prompt.staticPrompt;
+      },
+    );
+    expect(prefixes[0]).toBe(prefixes[1]);
   });
   it('preserves ordinary diary commitment extraction', async () => {
     const { call } = setup({ commitments: [promise] });

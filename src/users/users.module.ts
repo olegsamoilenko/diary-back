@@ -26,6 +26,7 @@ import { SubscriptionsModule } from 'src/subscriptions/subscriptions.module';
 import { CreditsModule } from 'src/credits/credits.module';
 import { AdminUserProfileController } from './admin-user-profile.controller';
 import { AdminUserProfileService } from './admin-user-profile.service';
+import { JournalNotificationsService } from './journal-notifications.service';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { AdminUserProfileService } from './admin-user-profile.service';
   ],
   providers: [
     UsersService,
+    JournalNotificationsService,
     CodeCoreService,
     UserSettingsService,
     SystemUsersService,

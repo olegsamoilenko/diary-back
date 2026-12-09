@@ -1,21 +1,41 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { EntityManager } from 'typeorm';
 import { UserSession } from './entities/user-session.entity';
 
 export function proofHash(value: unknown) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value))
-    throw new BadRequestException('Device proof required');
+    throw new BadRequestException({
+      statusCode: 400,
+      error: 'Bad Request',
+      message: 'Device proof required',
+      code: 'DEVICE_PROOF_REQUIRED',
+    });
   return createHash('sha256').update(value).digest('hex');
 }
 
 export type Control = {
+  generation?: number;
   primary_device: string;
   primary_proof: string;
   recovery_hash: string | null;
   recovery_box: string | null;
   recovery_used_by: string | null;
 };
+export function journalStorageScope(
+  user: number,
+  state: Control | undefined,
+  supportsGenerations: boolean,
+) {
+  if (!state?.generation) return {};
+  if (!supportsGenerations)
+    throw new ForbiddenException('Updated journal service required');
+  return { journalScope: -(state.generation * 2147483648 + user) };
+}
 export async function control(
   manager: EntityManager,
   user: number,
@@ -30,27 +50,30 @@ export async function control(
 export async function requireJournalRole(
   manager: EntityManager,
   user: number,
-  device: string,
+  deviceId: string | undefined,
   proof: unknown,
   admin: boolean,
 ) {
-  const state = await control(manager, user);
-  if (!state) return;
-  const hash = proofHash(proof);
-  if (state.primary_device === device && state.primary_proof === hash) return;
-  if (
-    !admin &&
-    (await manager.getRepository(UserSession).exist({
-      where: {
-        userId: user,
-        deviceId: device,
-        pairingKind: 'android',
-        journalProofHash: hash,
-      },
-    }))
-  )
-    return;
-  throw new ForbiddenException('Journal device access denied');
+  if (!deviceId || deviceId.startsWith('web-'))
+    throw new UnauthorizedException();
+  // Resolve role and storage from one database snapshot, including concurrent recovery.
+  const rows = await manager.query<
+    (Control & { member: string | null; kind: string | null })[]
+  >(
+    'SELECT c.*, s."journalProofHash" AS member, s."pairingKind" AS kind FROM user_sessions s LEFT JOIN journal_device_control c ON c.user_id=s."userId" WHERE s."userId"=$1 AND s."deviceId"=$2',
+    [user, deviceId],
+  );
+  const state = rows[0];
+  if (!state || state.kind === 'web') throw new UnauthorizedException();
+  if (state.primary_device) {
+    const hash = proofHash(proof);
+    if (
+      !(state.primary_device === deviceId && state.primary_proof === hash) &&
+      !(!admin && state.kind === 'android' && state.member === hash)
+    )
+      throw new ForbiddenException('Journal device access denied');
+  }
+  return state;
 }
 
 export type PairingOrigin = {

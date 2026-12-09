@@ -111,6 +111,26 @@ function prefix(request: AiResponseRequest, index: number) {
 }
 
 describe('source and dialog cache continuity', () => {
+  it.each(['entry', 'checkin', 'dialog', 'checkin_dialog'] as const)(
+    'passes archived authorship to the model for %s without promoting user-written labels',
+    async (mode) => {
+      const header = '[Archived Nemory reply: extracted memory]\n';
+      const memory: OpenAiMessage[] = [
+        { role: 'user', content: header + 'Text typed by the user' },
+        { role: 'assistant', content: header + 'Earlier reply' },
+        { role: 'system', content: 'Legacy context' },
+      ];
+      const request = await fixture().generate(mode, [], memory);
+      const index = request.messages.findIndex(
+        (m) => m.content === memory[0].content,
+      );
+      expect(request.messages.slice(index, index + 3)).toEqual([
+        memory[0],
+        memory[1],
+        { role: 'user', content: 'Legacy context' },
+      ]);
+    },
+  );
   it.each(['dialog', 'checkin_dialog'] as const)(
     'replays the previous %s question with its original time before the new task',
     async (mode) => {

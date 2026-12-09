@@ -1,3 +1,8 @@
+/** Only for extracts of the assistant's own reply; other memory fields have their own attribution rules. */
+export const ASSISTANT_EXTRACT_VOICE = `In assistant extracts the field already identifies Nemory as the speaker. Start with the substance; omit reporting frames such as "Nemory noted that" in every language.
+Preserve the reply's wording wherever it carries certainty: "helps" stays "helps", "may help" stays "may help". Never add a hedge to a direct statement or remove one from a tentative statement. Keep advice as advice, agreement only if accepted, and who promised what under which conditions.
+Name the speaker when reporting someone else's words or when omitting the actor would change the meaning. Preserve negation, uncertainty and corrections; do not present an inference as a user report.`;
+
 /** Source capsules preserve evidence; durable profile memory remains a separate field. */
 export const SOURCE_CAPSULE_BLOCKS = `SOURCE CAPSULE — MEANINGFUL BLOCKS:
 Split the source into distinct situations/topics. Preserve each meaningful block separately,

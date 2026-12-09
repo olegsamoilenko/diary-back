@@ -1,7 +1,6 @@
 import { toResponsesRequest } from './utils/openai-responses';
-import { conversationMessages } from './conversation/conversation.context';
+import { ConversationService } from './conversation/conversation.service';
 import type { ConversationDto } from './conversation/conversation.dto';
-import { getGrowingPromptCacheMessageIndexes } from './utils/openai-prompt-cache';
 import { describe, expect, it, jest } from '@jest/globals';
 import { AiService, AiResponseRequest } from './ai.service';
 import { AiModel } from '../users/types';
@@ -498,13 +497,22 @@ describe('standalone Terra conversation cache boundaries', () => {
     'preserves cacheable input across seven turns (memory=$memory, images=$images)',
     async ({ memory, images }) => {
       const f = fixture({ images });
+      f.service.getStylesBlock = async () => '';
+      const conversation = new ConversationService(
+        f.service,
+        {
+          findById: async () => ({ settings: { aiModel: f.request.model } }),
+        } as never,
+        { claimExecution: async () => true } as never,
+        f.service.subscriptionUsageService,
+      );
       const history: ConversationDto['history'] = [];
       for (let turn = 1; turn <= 7; turn++) {
         const question = `Question ${turn}`;
         const createdAt = `2026-12-07T10:0${turn}:00Z`;
         const mediaIds = images ? [`image-${turn}`] : undefined;
-        const { messages } = conversationMessages(
-          'Common',
+        await conversation.reply(
+          1,
           {
             expectedUserId: 1,
             conversationId: 'chat',
@@ -515,31 +523,17 @@ describe('standalone Terra conversation cache boundaries', () => {
             timezone: 'UTC',
             history,
             omittedTurns: 0,
+            plannerCreationSupported: true,
+            plannerCreationVersion: 2,
+            plannerChangesSupported: true,
+            plannerChatActions: true,
             ...(memory && {
               journalMemoryEnabled: true,
               journalMemoryContext: 'Saved snapshot',
             }),
           },
-          10000,
-          () => 100,
+          { signal: new AbortController().signal, onText: f.onToken },
         );
-        await f.service.executeResponse({
-          ...f.request,
-          mode: 'dialog',
-          messages,
-          cache: {
-            ...f.request.cache,
-            messageIndexes: getGrowingPromptCacheMessageIndexes(
-              messages,
-              memory ? 1 : undefined,
-            ),
-          },
-          runtime: { outputPurpose: 'tier_response' },
-          accounting: {
-            operation: 'generate_conversation_response',
-            cycleComplete: true,
-          },
-        });
         history.push({ question, createdAt, mediaIds, answer: 'Answer' });
       }
       const calls = images ? f.create.mock.calls : f.chat.mock.calls;
@@ -555,13 +549,28 @@ describe('standalone Terra conversation cache boundaries', () => {
       expect(secondMessages[end].content.at(-1)).toMatchObject({
         prompt_cache_breakpoint: { mode: 'explicit' },
       });
-      expect(secondMessages[end + 1].content).toBe(
+      expect(secondMessages[end + 1].content).toContain(
         'The supplied history is the complete conversation so far.',
       );
       expect(third.prompt_cache_key).toBe(second.prompt_cache_key);
       expect(thirdMessages.slice(0, end + 1)).toEqual(
         secondMessages.slice(0, end + 1),
       );
+      const markers = calls.map(([payload]) => {
+        const messages = images ? payload.input : payload.messages;
+        const boundary = messages.findLastIndex((m: { content: unknown }) =>
+          JSON.stringify(m.content).includes('prompt_cache_breakpoint'),
+        );
+        expect(JSON.stringify(messages.slice(0, boundary + 1))).not.toContain(
+          '[[NEMORY_CREATE:',
+        );
+        const matches = JSON.stringify(messages.slice(boundary + 1)).match(
+          /\[\[NEMORY_CREATE:\d+\]\]/g,
+        );
+        expect(matches).toHaveLength(1);
+        return matches![0];
+      });
+      expect(new Set(markers).size).toBe(calls.length);
       for (let i = 1; i < calls.length - 1; i++) {
         const previous = calls[i][0];
         const next = calls[i + 1][0];

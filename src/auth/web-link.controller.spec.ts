@@ -16,7 +16,10 @@ import { UserSession } from './entities/user-session.entity';
 import { UsersService } from '../users/users.service';
 import { SessionsService } from './sessions.service';
 import { userAccessClaims } from './user-access-claims';
-import { WebLinkAuthController } from './web-link.controller';
+import {
+  mobileSessionTracker,
+  WebLinkAuthController,
+} from './web-link.controller';
 
 describe('web device authentication', () => {
   const oldSecret = process.env.JWT_SECRET;
@@ -30,6 +33,21 @@ describe('web device authentication', () => {
   };
   const id = '30f93da7-993a-4a89-a8e4-31c725534cc3';
   const jwt = new JwtService({ secret });
+  it('limits verified mobile sessions separately behind Core and keeps invalid tokens in the IP bucket', () => {
+    const tracker = (token: string) =>
+      mobileSessionTracker({
+        ip: '127.0.0.1',
+        headers: { authorization: 'Bearer ' + token },
+      });
+    const device = (deviceId: string, ttl: number) =>
+      jwt.sign({ id: user.id, deviceId }, { expiresIn: ttl });
+    expect(tracker(device('tablet', 60))).not.toBe(
+      tracker(device('phone', 60)),
+    );
+    expect(tracker(device('phone', 60))).toBe(tracker(device('phone', 120)));
+    expect(tracker(device('tablet', -1))).toBe('127.0.0.1');
+    expect(tracker('invalid')).toBe('127.0.0.1');
+  });
   const users = {
     findById: jest.fn<UsersService['findById']>(),
     getUserSettings: jest.fn<UsersService['getUserSettings']>(),

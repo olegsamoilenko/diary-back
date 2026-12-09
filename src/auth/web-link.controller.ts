@@ -17,6 +17,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '@nestjs/passport';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
@@ -31,7 +32,13 @@ import type { MetricTracking } from '../users/types/metric-tracking';
 import { validateThemeSelection } from '../users/types/theme-selection';
 import { SessionsService } from './sessions.service';
 import { UserSession } from './entities/user-session.entity';
-import { control, deviceLabel, proofHash } from './journal-device-access';
+import {
+  control,
+  deviceLabel,
+  journalStorageScope,
+  proofHash,
+  requireJournalRole,
+} from './journal-device-access';
 import {
   UserAccessClaims,
   assertCurrentUserAccess,
@@ -84,16 +91,15 @@ export async function resolveWebSession(
     process.env.JWT_SECRET ?? '',
   );
   const where = { userId: user.id, deviceId: session.deviceId };
+  const state = await control(devices.manager, user.id);
   if (!(await devices.exist({ where: { ...where, pairingKind: 'web' } }))) {
     // A pre-registry browser may finish its existing session until the diary gains a primary.
-    if (
-      !(await devices.exist({ where })) ||
-      (await control(devices.manager, user.id))
-    )
+    if (!(await devices.exist({ where })) || state)
       throw new UnauthorizedException();
   }
   return {
     where,
+    state,
     profile: { id: user.id, name: user.name },
     account: accountProfile(user),
   };
@@ -103,6 +109,38 @@ function serviceKey() {
   const key = process.env.WEB_LINK_SERVICE_SECRET;
   if (!key || key.length < 32) throw new ServiceUnavailableException();
   return key;
+}
+
+const trackerJwt = new JwtService();
+
+// Core forwards every device through the same loopback address.
+export function mobileSessionTracker(req: {
+  headers?: Record<string, unknown>;
+  ip?: string;
+}) {
+  const bearer = req.headers?.authorization;
+  const secret = process.env.JWT_SECRET;
+  if (
+    secret &&
+    typeof bearer === 'string' &&
+    /^Bearer [\w.-]{1,4096}$/.test(bearer)
+  ) {
+    try {
+      const claims = trackerJwt.verify<UserAccessClaims>(bearer.slice(7), {
+        secret,
+        algorithms: ['HS256'],
+      });
+      if (Number.isSafeInteger(claims.id) && claims.id > 0)
+        return JSON.stringify([
+          'mobile-session',
+          claims.id,
+          claims.deviceId ?? null,
+        ]);
+    } catch {
+      // Invalid and expired credentials share the normal IP limit.
+    }
+  }
+  return req.ip ?? 'unknown';
 }
 @Injectable()
 export class WebLinkInternalGuard implements CanActivate {
@@ -147,19 +185,25 @@ export class WebLinkAuthController {
   }
 
   @Post('internal/web-link/mobile-session')
+  @Throttle({ default: { getTracker: mobileSessionTracker } })
   @UseGuards(WebLinkInternalGuard, AuthGuard('jwt'))
   @HttpCode(200)
   async mobileSession(
     @Req() request: { user: { id: number; deviceId?: string } },
-    @Body() body: { proof?: string; grant?: boolean },
+    @Body() body: { proof?: string; grant?: boolean; generations?: boolean },
   ) {
-    await this.sessions.journalSession(
-      request.user.id,
-      request.user.deviceId,
+    const { id, deviceId } = request.user;
+    const state = await requireJournalRole(
+      this.devices.manager,
+      id,
+      deviceId,
       body?.proof,
       body?.grant === true,
     );
-    return { id: request.user.id };
+    return {
+      id,
+      ...journalStorageScope(id, state, body?.generations === true),
+    };
   }
 
   @Post('auth/web-link/approve')
@@ -251,7 +295,15 @@ export class WebLinkAuthController {
       },
       { algorithm: 'HS256', audience: sessionAudience, expiresIn: '30d' },
     );
-    return { token, profile: { id: user.id, name: user.name } };
+    const state = await control(this.devices.manager, user.id);
+    return {
+      token,
+      profile: {
+        id: user.id,
+        name: user.name,
+        ...(state?.generation ? { journalGeneration: state.generation } : {}),
+      },
+    };
   }
 
   private async resolve(token: unknown) {
@@ -376,8 +428,26 @@ export class WebLinkAuthController {
   @Post('internal/web-link/session')
   @UseGuards(WebLinkInternalGuard)
   @HttpCode(200)
-  async session(@Body() body: { token?: string }) {
-    return (await this.resolve(body?.token)).profile;
+  async session(
+    @Body()
+    body: {
+      token?: string;
+      generations?: boolean;
+      profileOnly?: boolean;
+    },
+  ) {
+    const { profile, state } = await this.resolve(body?.token);
+    const scope = journalStorageScope(
+      profile.id,
+      state,
+      body?.generations === true,
+    );
+    return body.profileOnly
+      ? {
+          ...profile,
+          ...(state?.generation ? { journalGeneration: state.generation } : {}),
+        }
+      : { ...profile, ...scope };
   }
 
   @Post('internal/web-link/logout')

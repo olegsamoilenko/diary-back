@@ -8,7 +8,9 @@ import type { AnalysisKind } from './periodic-analysis.dto';
 export const PERIODIC_ANALYSIS_PERIODS = {
   day: {
     capsuleLimit: 900,
-    task: "Explain the day's psychological mechanisms using events as evidence, not a recap. Integrate history to deepen prior analysis and guide practical changes.",
+    task: `Your analysis and today's sources inform the capsule used in later analyses. Lead with the most useful insight the person might have missed. Ground it in specific moments: what triggered a reaction, what the response achieved in the moment and what followed. Explain the plausible psychological mechanism in everyday language.
+Where history is relevant, compare a concrete earlier episode with today's: what repeated, changed or broke the pattern, and what does that suggest? Develop other significant themes when supported. Consider exceptions and contrary evidence. A single episode can suggest a hypothesis; establish recurrence from distinct episodes.
+Translate the strongest insight into one or two feasible steps for the next similar situation: when to act, what to try and what observable change would help test the explanation. Give rich days room for depth; keep sparse days proportionate.`,
   },
   week: {
     capsuleLimit: 1200,

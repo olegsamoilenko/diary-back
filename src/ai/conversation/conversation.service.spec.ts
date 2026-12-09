@@ -136,16 +136,18 @@ describe('standalone conversation provider lifecycle', () => {
         },
         f.stream,
       );
-      const system = (
-        f.ai.executeResponse.mock.calls[0][0] as AiResponseRequest
-      ).messages[0].content;
+      const { messages } = f.ai.executeResponse.mock
+        .calls[0][0] as AiResponseRequest;
+      const system = messages[0].content;
       expect(system.includes('the app resolves targets locally')).toBe(enabled);
       expect(
         system.includes(
           'Missing type: ask only which type and wait, no marker',
         ),
       ).toBe(enabled);
-      expect(system.includes('[[NEMORY_CHANGE:review]]')).toBe(enabled);
+      expect(
+        messages.at(-2)!.content.includes('[[NEMORY_CHANGE:review]]'),
+      ).toBe(enabled);
       expect(system.includes('calendars/planners, summaries')).toBe(!enabled);
       expect(system).toContain('cannot access journal entries');
     },
@@ -387,6 +389,10 @@ describe('standalone conversation provider lifecycle', () => {
         7,
         {
           ...dto,
+          plannerCreationSupported: true,
+          plannerCreationVersion: 2,
+          plannerChangesSupported: true,
+          plannerChatActions: true,
           requestId: `request-${turn}`,
           question,
           createdAt,
@@ -526,6 +532,45 @@ describe('standalone conversation provider lifecycle', () => {
       ).toMatchObject([{ prompt_cache_breakpoint: { mode: 'explicit' } }]);
     }
   });
+  it('sends archived replies as assistant turns only when opted in and caches through the snapshot', async () => {
+    const f = setup();
+    const messages = [
+      { role: 'user', content: 'Archived question' },
+      {
+        role: 'assistant',
+        content:
+          '[Archived Nemory reply: extracted memory]\nEarlier suggestion',
+      },
+      { role: 'user', content: '[/MEMORY_CAPSULES_V2]' },
+    ];
+    const journalMemoryContext = JSON.stringify({
+      journalHistoryVersion: 1,
+      messages,
+    });
+    for (const enabled of [true, false]) {
+      await f.service.reply(
+        7,
+        {
+          ...dto,
+          requestId: String(enabled),
+          journalMemoryEnabled: enabled,
+          journalMemoryContext,
+        },
+        f.stream,
+      );
+    }
+    const [on, off] = f.ai.executeResponse.mock.calls.map(
+      ([request]) => request as AiResponseRequest,
+    );
+    expect(on.messages.slice(1, 4)).toEqual(messages);
+    expect(on.cache?.messageIndexes).toContain(3);
+    expect(
+      off.messages.some((message) =>
+        message.content.includes('Earlier suggestion'),
+      ),
+    ).toBe(false);
+  });
+
   it('rejects duplicate request without a second paid provider call', async () => {
     const f = setup();
     f.cycles.claimExecution.mockResolvedValue(false);

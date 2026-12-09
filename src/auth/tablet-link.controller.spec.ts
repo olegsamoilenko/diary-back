@@ -137,4 +137,39 @@ describe('native device pairing', () => {
     await expect(server.claim(body)).rejects.toMatchObject({ status: 401 });
     expect(sessions.issueTokens).not.toHaveBeenCalled();
   });
+
+  it('binds a registered receiver to its own account through approval and claim', async () => {
+    const { server, body, qr, sessions, user } = fixture();
+    function commitment(account: number) {
+      return (
+        `r${account}-` +
+        createHash('sha256')
+          .update(
+            JSON.stringify([
+              'nemory-native-v1',
+              body.secret,
+              body.recipient,
+              body.signingKey,
+              body.expires,
+              account,
+            ]),
+          )
+          .digest('hex')
+      );
+    }
+    await expect(
+      server.approve('Bearer token', { ...qr, id: commitment(10) }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(sessions.journalSession).not.toHaveBeenCalled();
+    await server.approve('Bearer token', { ...qr, id: commitment(user.id) });
+    expect(await server.claim(body)).toEqual({ status: 'waiting' });
+    expect(await server.claim({ ...body, account: 10 })).toEqual({
+      status: 'waiting',
+    });
+    expect(sessions.issueTokens).not.toHaveBeenCalled();
+    expect(await server.claim({ ...body, account: user.id })).toMatchObject({
+      status: 'connected',
+      user: { id: user.id },
+    });
+  });
 });

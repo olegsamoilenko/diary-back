@@ -7,7 +7,9 @@
 | pastel-refined | Shared centered name screen, four story slides, appearance, first entry |
 | quick-start | Same name screen, appearance, first entry |
 
-As of 1 November 2026 these are the only selectable variants. Both use the accepted pastel name layout without the decorative spot or book. Missing, invalid or retired server configuration falls back to pastel-refined. SchemaVersion remains 1, and both supported values are understood by the previous client. `ONBOARDING_WELCOME_CAMPAIGN` remains an optional log label; it is not the immutable account attribution.
+The table shows the default with `ONBOARDING_SHOW_FIRST_ENTRY=true`. Set it to `false` to skip the first-entry editor after appearance in either flow. New clients record the corresponding first exposure as `pastel-refined-no-entry` or `quick-start-no-entry` in the existing account column and onboarding events. The two original cohort IDs continue to mean the editor was offered. Older clients ignore the extra response field and record the flow they actually show. Deploy the backend first. Neither a schema migration nor a historical backfill is needed.
+
+Both flows use the shared name screen. Missing, invalid or retired server configuration falls back to pastel-refined. SchemaVersion remains 1. `ONBOARDING_WELCOME_CAMPAIGN` labels a comparison period; the first exposure stays pinned when either server setting changes.
 
 `user_settings.onboardingVariant` is nullable and returned with normal settings. It records historical first exposure, so the authenticated existing `POST /users/update-settings` still accepts the two retired IDs from older clients and pending offline claims. They are no longer selectable UI variants. An owner-scoped conditional update sets it only when null, including concurrent claims. Null/omission cannot erase a known value. Ordinary settings saves must omit this column so a stale entity does not undo a concurrent claim.
 
@@ -24,6 +26,8 @@ GROUP BY "onboardingVariant";
 ```
 
 This measures the recorded onboarding entry cohort, not onboarding completion or conversion. Those still require the existing onboarding events.
+
+Admin V2 → Нові користувачі → Онбординг і тур shows the assigned story-slide count and whether the first-entry editor was offered. The latest recorded story step and tour card come from logs. A missing cohort is unknown even when some events exist.
 
 ## Two-variant handoff — 1 November 2026
 

@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   UnauthorizedException,
   forwardRef,
   Inject,
@@ -23,6 +24,7 @@ import { UniqueId } from './entities/unique-id.entity';
 import { EntityManager, Repository, In, IsNull } from 'typeorm';
 import nacl from 'tweetnacl';
 import { UserSession } from '../auth/entities/user-session.entity';
+import { control, requireJournalRole } from '../auth/journal-device-access';
 import { AuthService } from 'src/auth/auth.service';
 import { throwError } from '../common/utils';
 import { HttpStatus } from 'src/common/utils/http-status';
@@ -126,12 +128,17 @@ type UserWithSubscriptionState = User & {
 @Injectable()
 export class UsersService {
   private readonly settingsChanges = new Subject<number>();
+  readonly accountDeleted = new Subject<{
+    userId: number;
+    deviceId?: string;
+  }>();
   get credentialsChanged() {
     return this.sessionsService.credentialsChanged.asObservable();
   }
   get deviceDisconnected() {
     return this.sessionsService.deviceDisconnected.asObservable();
   }
+  readonly journalChanged = new Subject<number | null>();
   get journalDevicesChanged() {
     return this.sessionsService.journalDevicesChanged.asObservable();
   }
@@ -738,6 +745,10 @@ export class UsersService {
           detailUserId: params.detailUserId,
         });
         baseQb.leftJoinAndSelect('u.settings', 's');
+      } else if (params.registrationRange) {
+        baseQb
+          .leftJoin('u.settings', 'cohortSettings')
+          .addSelect('cohortSettings.onboardingVariant');
       }
       baseQb.loadRelationCountAndMap('u.goalsStatsCount', 'u.goalsStats');
     } else {
@@ -1118,9 +1129,12 @@ export class UsersService {
     }
     return {
       ...result,
-      users: result.users.map((user) => ({
+      users: result.users.map(({ settings, ...user }) => ({
         ...user,
-        journeyProgress: byUser.get(user.id) ?? {},
+        journeyProgress: {
+          onboardingVariant: settings?.onboardingVariant ?? null,
+          ...byUser.get(user.id),
+        },
       })),
     };
   }
@@ -1845,6 +1859,8 @@ export class UsersService {
         'journal-collage',
         'pastel-refined',
         'quick-start',
+        'quick-start-no-entry',
+        'pastel-refined-no-entry',
         'direct-entry',
       ].includes(onboardingVariant)
     ) {
@@ -1943,6 +1959,83 @@ export class UsersService {
     };
   }
 
+  async confirmJournalRecovery(
+    user: User,
+    device: string,
+    primaryProof: string,
+    code?: string,
+    freshJournal = false,
+  ) {
+    if (
+      user.role === Role.ADMIN ||
+      !user.isRegistered ||
+      !user.emailVerified ||
+      !user.email
+    )
+      throw new ForbiddenException();
+    const subject = {
+      email: `journal:${freshJournal ? 'new' : 'member'}:${user.id}:${device}:${primaryProof}`,
+      destination: user.email,
+    };
+    if (code !== undefined) {
+      if (
+        !/^\d{6}$/.test(code) ||
+        (await this.codeCore.verify('journal_recovery', subject, code))
+          .status !== 'OK'
+      )
+        throw new ForbiddenException();
+      return;
+    }
+    const challenge = await this.codeCore.send('journal_recovery', subject);
+    if (challenge.status !== 'SENT' || !challenge.code) return;
+    const settings = await this.getUserSettings(user.id);
+    const copy = {
+      uk: [
+        'Відновлення головного пристрою Nemory',
+        'Введи цей код у Nemory на підключеному Android, щоб зробити його головним. Якщо ти цього не просив, проігноруй лист.',
+      ],
+      en: [
+        'Recover your primary Nemory device',
+        'Enter this code in Nemory on your linked Android to make it primary. If you did not request this, ignore this email.',
+      ],
+      de: [
+        'Nemory-Hauptgerät wiederherstellen',
+        'Gib diesen Code in Nemory auf deinem verbundenen Android-Gerät ein, um es zum Hauptgerät zu machen. Falls du das nicht angefordert hast, ignoriere diese E-Mail.',
+      ],
+      pl: [
+        'Odzyskaj główne urządzenie Nemory',
+        'Wpisz ten kod w Nemory na połączonym urządzeniu z Androidem, aby ustawić je jako główne. Jeśli nie wysłano takiej prośby, zignoruj tę wiadomość.',
+      ],
+    };
+    const freshCopy = {
+      uk: [
+        'Нова синхронізація Nemory',
+        'Введи код, лише якщо хочеш почати нову синхронізацію. Попередній щоденник залишиться зашифрованим окремо, а старі пристрої буде від’єднано.',
+      ],
+      en: [
+        'Start a new Nemory journal sync',
+        'Enter this code only to start a new sync. Your previous journal will stay encrypted separately and previous devices will be disconnected.',
+      ],
+      de: [
+        'Neue Nemory-Synchronisierung',
+        'Gib diesen Code nur ein, wenn du eine neue Synchronisierung starten möchtest. Das bisherige Tagebuch bleibt separat verschlüsselt und die bisherigen Geräte werden getrennt.',
+      ],
+      pl: [
+        'Nowa synchronizacja Nemory',
+        'Wpisz kod tylko w celu rozpoczęcia nowej synchronizacji. Dotychczasowy dziennik pozostanie osobno zaszyfrowany, a poprzednie urządzenia zostaną odłączone.',
+      ],
+    };
+    const messages = freshJournal ? freshCopy : copy;
+    const [title, message] =
+      messages[settings?.lang as keyof typeof copy] ?? messages.en;
+    await this.emailsService.send(
+      [user.email],
+      title,
+      '/auth/journal-recovery',
+      { title, message, code: challenge.code },
+    );
+  }
+
   async sendVerificationCodeForDelete(
     email: string,
   ): Promise<SendDeleteCodeResult> {
@@ -2021,10 +2114,7 @@ export class UsersService {
     return v.status === 'OK';
   }
 
-  async deleteAccountByVerificationCode(
-    email: string,
-    code: string,
-  ): Promise<VerifyDeleteCodeResult> {
+  private async verifyDeletionCode(email: string, code: string): Promise<void> {
     const v = await this.codeCore.verify(
       'delete_account',
       { email: email },
@@ -2039,7 +2129,15 @@ export class UsersService {
             : 'The provided code is invalid.';
       throwError(HttpStatus.BAD_REQUEST, 'Invalid code', msg, v.status);
     }
+  }
 
+  async deleteAccountByVerificationCode(
+    email: string,
+    code: string,
+    actor?: { id: number; deviceId?: string; proof: unknown },
+  ): Promise<VerifyDeleteCodeResult> {
+    // The public legacy route must verify ownership before looking up an email.
+    if (!actor) await this.verifyDeletionCode(email, code);
     const user = await this.findByEmail(email);
 
     if (!user) {
@@ -2047,7 +2145,39 @@ export class UsersService {
       return { status: 'INVALID_CODE' };
     }
 
-    await this.deleteUser(user.id);
+    await this.usersRepository.manager.transaction(async (manager) => {
+      // Pairing and role transfer take this same lock.
+      const locked = await manager.getRepository(User).findOneOrFail({
+        where: { id: user.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (locked.email !== user.email) throw new ForbiddenException();
+      if (actor && actor.id !== user.id) throw new ForbiddenException();
+      if (await control(manager, user.id)) {
+        if (!actor?.deviceId || actor.deviceId.startsWith('web-'))
+          throw new ForbiddenException({
+            code: 'PRIMARY_DEVICE_REQUIRED',
+            message:
+              'Delete this account from the primary Android device in Nemory. If you lost that device, recover the journal first.',
+          });
+        const current = await manager.getRepository(UserSession).exist({
+          where: { userId: user.id, deviceId: actor.deviceId },
+        });
+        if (!current) throw new ForbiddenException('PRIMARY_DEVICE_REQUIRED');
+        await requireJournalRole(
+          manager,
+          user.id,
+          actor.deviceId,
+          actor.proof,
+          true,
+        );
+      }
+      if (actor) await this.verifyDeletionCode(email, code);
+      await this.deleteUserData(user.id, manager);
+    });
+    this.accountDeleted.next({ userId: user.id, deviceId: actor?.deviceId });
+    this.settingsChanges.next(user.id);
+    this.sessionsService.credentialsChanged.next(user.id);
 
     const lang = user.settings?.lang || 'en';
 

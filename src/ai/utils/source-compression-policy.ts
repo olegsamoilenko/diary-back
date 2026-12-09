@@ -1,10 +1,19 @@
 /** Compare prose with prose, excluding dates/metrics/envelope and using one tokenizer. */
-export const SOURCE_COMPRESSION_MIN_TOKENS = 500;
+const SHORT_SOURCE_MAX_TOKENS = 200;
 
-export function sourceCompressionInstruction(tokens: number): string {
-  return tokens <= SOURCE_COMPRESSION_MIN_TOKENS
-    ? 'This source is already short. Return an empty userDigest; the application preserves its ORIGINAL text. Still extract supported durable memory. Do not spend output tokens copying or paraphrasing the original.'
-    : `Source prose is ${tokens} tokens. Aim for 50–65% of its original token size using block-by-block compact clauses. This is a wording target, never permission to omit distinct meanings. If faithful compression is impossible, return an empty userDigest so the application uses the original. Do not copy the original.`;
+export function sourceCompressionInstruction(
+  tokens: number,
+  field:
+    | 'userDigest'
+    | 'assistantMemory'
+    | 'user.text'
+    | 'assistant.text' = 'userDigest',
+): string {
+  const policy =
+    tokens <= SHORT_SOURCE_MAX_TOKENS
+      ? 'Short source: shorten only if the same meaning can be expressed in fewer tokens, for example by removing repetition. Preserve certainty, negation and conditions. No target length.'
+      : 'Aim for 50–65% of the original token count. Preserve all distinct meanings, conditions and degrees of certainty.';
+  return `For ${field}: ${policy} If the original is already concise or cannot be shortened faithfully, leave ${field} empty; the application keeps the original. Extract other requested fields independently.`;
 }
 
 export function selectSourceCompression(
@@ -14,8 +23,10 @@ export function selectSourceCompression(
 ) {
   const originalTokens = count(original);
   const candidateTokens = count(candidate);
-  // Size is diagnostic, not a reason to discard an already generated capsule.
-  const compressed = !!candidate.trim();
+  const short = originalTokens <= SHORT_SOURCE_MAX_TOKENS;
+  const hasCandidate = !!candidate.trim();
+  const compressed =
+    hasCandidate && (!short || candidateTokens < originalTokens);
   return {
     text: compressed ? candidate.trim() : original,
     representation: compressed ? ('digest' as const) : ('verbatim' as const),
@@ -23,8 +34,10 @@ export function selectSourceCompression(
     candidateTokens,
     reason: compressed
       ? 'compressed'
-      : originalTokens <= SOURCE_COMPRESSION_MIN_TOKENS
-        ? 'short_original'
-        : 'empty_candidate',
+      : short && hasCandidate
+        ? 'no_token_saving'
+        : short
+          ? 'short_original'
+          : 'empty_candidate',
   };
 }

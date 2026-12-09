@@ -87,6 +87,10 @@ export function promptTokenBreakdown(messages: CountedMessage[]) {
     else if (
       label.startsWith('legacy_') ||
       label.startsWith('retrieved_context_') ||
+      (label.startsWith('memory_capsules_v2_context_') &&
+        /^\[(Archived Nemory reply: extracted memory|Archived follow-up on |RELEVANT_ENTRY_DIGEST|\/RELEVANT_PREVIOUS_ENTRIES)/.test(
+          content,
+        )) ||
       /\[(MEMORY_CAPSULES_V2|RELEVANT_PREVIOUS_ENTRIES|LONG_TERM_USER_MEMORY|ACTIVE_NEMORY_COMMITMENTS)\]/.test(
         content,
       )

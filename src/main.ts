@@ -8,11 +8,13 @@ import cookieParser from 'cookie-parser';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
+import { configureJournalAccessTiming } from './auth/journal-access-timing';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   app.use(requestIdMiddleware);
+  configureJournalAccessTiming(app);
   configureBodyParsers(app);
 
   const allowedOrigins: readonly string[] = [

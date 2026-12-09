@@ -74,7 +74,7 @@ export class TabletLinkController {
     const { id, recipient, expires } = body ?? {};
     if (
       typeof id !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(id) ||
+      !/^(?:r[1-9]\d{0,14}-)?[a-f0-9]{64}$/.test(id) ||
       typeof recipient !== 'string' ||
       !keyPattern.test(recipient) ||
       typeof expires !== 'number' ||
@@ -89,6 +89,8 @@ export class TabletLinkController {
     const user = await this.users.findById(claims.id);
     assertCurrentUserAccess(claims, user, process.env.JWT_SECRET ?? '');
     if (body.owner !== user.id) throw new ForbiddenException();
+    if (id.startsWith('r') && !id.startsWith(`r${user.id}-`))
+      throw new ForbiddenException('PAIRING_ACCOUNT_MISMATCH');
     if (user.role === Role.ADMIN) throw new ForbiddenException();
     const approverHash = proofHash(body.proof);
     const approvedBy = await this.sessions.journalSession(
@@ -128,6 +130,7 @@ export class TabletLinkController {
     @Body()
     body: {
       secret?: string;
+      account?: number;
       recipient?: string;
       signingKey?: string;
       deviceProof?: string;
@@ -148,7 +151,13 @@ export class TabletLinkController {
     )
       throw new BadRequestException();
     if (Number(expires) <= Date.now()) throw new GoneException();
-    const id = createHash('sha256')
+    const account = body.account;
+    if (
+      account !== undefined &&
+      (!Number.isSafeInteger(account) || account < 1)
+    )
+      throw new BadRequestException();
+    const digest = createHash('sha256')
       .update(
         JSON.stringify([
           'nemory-native-v1',
@@ -156,9 +165,11 @@ export class TabletLinkController {
           recipient,
           signingKey,
           expires,
+          ...(account === undefined ? [] : [account]),
         ]),
       )
       .digest('hex');
+    const id = account === undefined ? digest : `r${account}-${digest}`;
     const approval = this.approvals.get(id);
     if (!approval) return { status: 'waiting' };
     if (approval.recipient !== recipient || approval.expires !== expires)

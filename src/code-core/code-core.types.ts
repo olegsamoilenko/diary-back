@@ -13,4 +13,5 @@ export type Purpose =
   | 'email_change'
   | 'password_reset'
   | 'delete_account'
+  | 'journal_recovery'
   | 'reset_pin';

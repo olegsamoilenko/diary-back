@@ -9,7 +9,10 @@ import { UsersService } from '../users/users.service';
 import { UserSession } from './entities/user-session.entity';
 import { resolveWebSession } from './web-link.controller';
 
-type SettingsEvents = { settings_changed: () => void };
+type SettingsEvents = {
+  settings_changed: () => void;
+  journal_changed: () => void;
+};
 type SessionData = { owner: number; deviceId: string };
 
 // Same Socket.IO server as mobile. Browser sessions receive invalidations only.
@@ -50,6 +53,13 @@ export class WebSettingsGateway {
       namespace.to(String(id)).emit('settings_changed'),
     );
     this.changes.add(
+      this.users.journalChanged.subscribe((id) => {
+        (id === null ? namespace : namespace.to(String(id))).emit(
+          'journal_changed',
+        );
+      }),
+    );
+    this.changes.add(
       this.users.credentialsChanged.subscribe((id) => {
         const room = namespace.to(String(id));
         room.emit('settings_changed');
@@ -70,6 +80,7 @@ export class WebSettingsGateway {
     await client.join(String(client.data.owner));
     await client.join(`device:${client.data.owner}:${client.data.deviceId}`);
     client.emit('settings_changed');
+    client.emit('journal_changed');
   }
   onModuleDestroy() {
     this.changes?.unsubscribe();

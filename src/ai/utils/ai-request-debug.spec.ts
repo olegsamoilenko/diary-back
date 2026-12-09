@@ -7,6 +7,7 @@ import {
   compareAiCacheRequests,
   aiProviderCacheMetadata,
   getAiDebugFetch,
+  withMobileRequestCapture,
 } from './ai-request-debug';
 import { writeContextAudit } from '../../logs/context-audit';
 
@@ -24,6 +25,38 @@ afterEach(() => {
 });
 
 describe('cache diagnostic evidence', () => {
+  it('captures the serialized body of the matching successful request on its originating socket', async () => {
+    process.env.NODE_ENV = 'development';
+    globalThis.fetch = jest
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('ok'));
+    const send = getAiDebugFetch()!;
+    const first = jest.fn();
+    const second = jest.fn();
+    await Promise.all(
+      [first, second].map((publish, index) =>
+        withMobileRequestCapture('entry', publish, async () => {
+          for (const mode of ['dialog', 'entry']) {
+            const id = writeAiRequestDebug({
+              mode,
+              payload: { model: 'test' },
+            })!;
+            await send('https://example.test/v1/messages', {
+              headers: { 'X-Client-Request-Id': id, authorization: 'private' },
+              body: JSON.stringify({
+                messages: [{ role: 'user', content: String(index) }],
+              }),
+            });
+          }
+        }),
+      ),
+    );
+    for (const [index, publish] of [first, second].entries()) {
+      expect(publish.mock.calls).toEqual([
+        [{ messages: [{ role: 'user', content: String(index) }] }],
+      ]);
+    }
+  });
   it('distinguishes missing cache-write usage from a reported zero', () => {
     const missing = aiProviderCacheMetadata({
       usage: { prompt_tokens_details: { cached_tokens: 3968 } },

@@ -24,7 +24,7 @@ import { HttpStatus } from '../common/utils/http-status';
 import { UsersService } from 'src/users/users.service';
 import { SaltService } from '../salt/salt.service';
 import { generateHash } from 'src/common/utils/generateHash';
-import { userAccessClaims } from './user-access-claims';
+import { userAccessClaims, UserAccessClaims } from './user-access-claims';
 import {
   PairingOrigin,
   recordPrimary,
@@ -338,6 +338,23 @@ export class SessionsService {
     return 'OK';
   }
 
+  // Only classify the missing owner for its former device. This proof does
+  // not authorize a session or grant access, so offline expiry is acceptable.
+  private hasFormerSession(userId: number, deviceId: string, bearer?: string) {
+    if (!bearer?.startsWith('Bearer ')) return false;
+    try {
+      const claims = this.jwtService.verify<UserAccessClaims>(bearer.slice(7), {
+        algorithms: ['HS256'],
+        ignoreExpiration: true,
+      });
+      return (
+        claims.id === userId && claims.deviceId === deviceId && !!claims.uuid
+      );
+    } catch {
+      return false;
+    }
+  }
+
   async refresh(
     userId: number,
     deviceId: string,
@@ -347,9 +364,17 @@ export class SessionsService {
     userAgent?: string | null,
     ip?: string | null,
     nextRefreshToken?: string,
+    bearer?: string,
   ): Promise<Tokens> {
     return this.userSessionsRepository.manager.transaction(async (manager) => {
       const user = await this.findLockedUser(manager, userId);
+      if (!user && this.hasFormerSession(userId, deviceId, bearer))
+        throwError(
+          HttpStatus.NOT_FOUND,
+          'Account deleted',
+          'Account deleted.',
+          'ACCOUNT_DELETED',
+        );
       const sessionsRepository = manager.getRepository(UserSession);
       const session = await sessionsRepository.findOne({
         where: { userId, deviceId },

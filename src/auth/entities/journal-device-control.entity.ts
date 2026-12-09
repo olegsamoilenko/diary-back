@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   Entity,
   Index,
@@ -9,7 +10,14 @@ import {
 import { User } from '../../users/entities/user.entity';
 
 @Entity('journal_device_control')
+@Check(
+  'journal_device_control_generation_check',
+  '"generation" BETWEEN 0 AND 4000000',
+)
 export class JournalDeviceControl {
+  @Column({ type: 'integer', default: 0 })
+  generation: number;
+
   @PrimaryColumn({
     name: 'user_id',
     type: 'integer',

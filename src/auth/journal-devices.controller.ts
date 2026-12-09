@@ -31,6 +31,7 @@ type Action = {
   action?: string;
   verifier?: string;
   box?: string;
+  resumeInstallation?: boolean;
 };
 type Member = {
   id: number;
@@ -68,8 +69,34 @@ export class JournalDevicesController {
     const state = await control(this.db.manager, id);
     if (!state) return { role: 'unpaired' };
     const hash = proofHash(body.proof);
-    const primary =
+    let primary =
       state.primary_device === deviceId && state.primary_proof === hash;
+    if (
+      !primary &&
+      typeof body.resumeInstallation === 'boolean' &&
+      state.primary_proof === hash
+    ) {
+      primary = await this.resumePrimary(id, deviceId, hash);
+    }
+    const needsRecoveryOptions = !primary || body.resumeInstallation === false;
+    let verified = false;
+    if (needsRecoveryOptions) {
+      const account = await this.db.getRepository(User).findOne({
+        where: { id },
+        select: {
+          isRegistered: true,
+          emailVerified: true,
+          email: true,
+          role: true,
+        },
+      });
+      verified = Boolean(
+        account?.isRegistered &&
+          account.role !== Role.ADMIN &&
+          account.emailVerified &&
+          account.email,
+      );
+    }
     if (!primary) {
       const member = await this.db.getRepository(UserSession).exist({
         where: {
@@ -79,13 +106,31 @@ export class JournalDevicesController {
           pairingKind: 'android',
         },
       });
-      return { role: member ? 'member' : 'unlinked' };
+      if (!member)
+        return {
+          role: 'unlinked',
+          recoveryReady: !!state.recovery_hash && !state.recovery_used_by,
+          canStartNew:
+            verified &&
+            state.generation !== undefined &&
+            (await this.hasGenerationStorage(this.db.manager)),
+        };
+      return { role: 'member', canRecoverPrimary: verified };
     }
     const peers = (await this.members(this.db.manager, id)).filter(
       (d) => d.deviceId !== deviceId,
     );
     return {
       role: 'primary',
+      ...(body.resumeInstallation === false
+        ? {
+            missingLocalKey: true,
+            canStartNew:
+              verified &&
+              state.generation !== undefined &&
+              (await this.hasGenerationStorage(this.db.manager)),
+          }
+        : {}),
       recoveryReady: !!state.recovery_hash && !state.recovery_used_by,
       devices: peers.map((d) => ({
         id: d.id,
@@ -94,6 +139,220 @@ export class JournalDevicesController {
         connectedAt: d.connectedAt,
       })),
     };
+  }
+
+  // A login can rotate the session ID even though the Android installation
+  // still has its original secret and journal key. Recheck under the same
+  // lock used by transfers, disconnects and recovery before rebinding it.
+  private async resumePrimary(id: number, deviceId: string, hash: string) {
+    const previous = await this.db.transaction(async (m) => {
+      await m.getRepository(User).findOneOrFail({
+        where: { id },
+        select: { id: true },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const state = await control(m, id);
+      if (!state || state.primary_proof !== hash) return false;
+      const sessions = m.getRepository(UserSession);
+      const current = await sessions.findOneBy({ userId: id, deviceId });
+      if (
+        !current ||
+        current.pairingKind === 'web' ||
+        deviceId.startsWith('web-')
+      )
+        throw new UnauthorizedException();
+      if (state.primary_device === deviceId) return true;
+      const old = await sessions.findOneBy({
+        userId: id,
+        deviceId: state.primary_device,
+      });
+      if (old?.devicePubKey && old.devicePubKey !== current.devicePubKey)
+        throw new ForbiddenException();
+      if (old) await sessions.delete({ userId: id, id: old.id });
+      await sessions.update(
+        { userId: id, id: current.id },
+        {
+          pairingKind: 'android',
+          journalProofHash: hash,
+          journalLabel: old?.journalLabel ?? 'Android',
+        },
+      );
+      await m.query(
+        'UPDATE journal_device_control SET primary_device=$2 WHERE user_id=$1',
+        [id, deviceId],
+      );
+      return state.primary_device;
+    });
+    if (typeof previous === 'string') {
+      this.sessions.deviceDisconnected.next({ userId: id, deviceId: previous });
+      this.sessions.journalDevicesChanged.next(id);
+    }
+    return previous !== false;
+  }
+
+  private async hasGenerationStorage(m: EntityManager) {
+    const [schema] = await m.query<{ ready: boolean }[]>(
+      "SELECT EXISTS (SELECT 1 FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='nemory_sync' AND t.relname='journals' AND k.conname='journal_account_fk') AS ready",
+    );
+    return schema?.ready === true;
+  }
+
+  @Post('start-new')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 8, ttl: 60000 } })
+  async startNew(
+    @Req() req: Actor,
+    @Body() body: { proof: string; code?: string; label?: string },
+  ) {
+    const { id, deviceId } = req.user;
+    const proof = proofHash(body.proof);
+    await this.sessions.requireMobileSession(id, deviceId);
+    const requireResetEligible = async (m: EntityManager) => {
+      const session = await m
+        .getRepository(UserSession)
+        .findOneBy({ userId: id, deviceId });
+      const state = await control(m, id);
+      if (
+        !session ||
+        !state ||
+        state.generation === undefined ||
+        (state.primary_device === deviceId
+          ? state.primary_proof !== proof
+          : session.pairingKind || state.primary_proof === proof)
+      )
+        throw new ForbiddenException();
+      if (!(await this.hasGenerationStorage(m)))
+        throw new BadRequestException('Journal storage upgrade required');
+      return state;
+    };
+    const challenge = (state: { primary_proof: string; generation?: number }) =>
+      `${state.primary_proof}:${state.generation}:${proof}`;
+    if (body.code === undefined) {
+      const state = await requireResetEligible(this.db.manager);
+      const user = await this.db.getRepository(User).findOneByOrFail({ id });
+      await this.users.confirmJournalRecovery(
+        user,
+        deviceId,
+        challenge(state),
+        undefined,
+        true,
+      );
+      return { sent: true };
+    }
+    const code = body.code;
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code))
+      throw new BadRequestException();
+    const removed = await this.db.transaction(async (m) => {
+      const user = await m
+        .getRepository(User)
+        .findOneOrFail({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      const state = await requireResetEligible(m);
+      await this.users.confirmJournalRecovery(
+        user,
+        deviceId,
+        challenge(state),
+        code,
+        true,
+      );
+      const peers = await m
+        .getRepository(UserSession)
+        .createQueryBuilder()
+        .delete()
+        .where(
+          '"userId"=:id AND "deviceId"<>:deviceId AND ("pairingKind" IS NOT NULL OR "deviceId"=:previous)',
+          { id, deviceId, previous: state.primary_device },
+        )
+        .returning('"deviceId"')
+        .execute();
+      await m.getRepository(UserSession).update(
+        { userId: id, deviceId },
+        {
+          pairingKind: 'android',
+          journalProofHash: proof,
+          journalLabel: deviceLabel(body.label),
+        },
+      );
+      await m.query(
+        'UPDATE journal_device_control SET generation=generation+1,primary_device=$2,primary_proof=$3,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
+        [id, deviceId, proof],
+      );
+      return peers.raw as { deviceId: string }[];
+    });
+    for (const peer of removed)
+      this.sessions.deviceDisconnected.next({
+        userId: id,
+        deviceId: peer.deviceId,
+      });
+    this.sessions.journalDevicesChanged.next(id);
+    return { saved: true };
+  }
+
+  @Post('recover-member')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 8, ttl: 60000 } })
+  async recoverMember(
+    @Req() req: Actor,
+    @Body() body: { proof: string; code?: string },
+  ) {
+    const { id, deviceId } = req.user;
+    const hash = proofHash(body.proof);
+    await this.sessions.requireMobileSession(id, deviceId);
+    const memberWhere = {
+      userId: id,
+      deviceId,
+      journalProofHash: hash,
+      pairingKind: 'android' as const,
+    };
+    const state = await control(this.db.manager, id);
+    if (
+      !state ||
+      state.primary_device === deviceId ||
+      !(await this.db.getRepository(UserSession).exist({ where: memberWhere }))
+    )
+      throw new ForbiddenException();
+    if (body.code === undefined) {
+      const user = await this.db.getRepository(User).findOneByOrFail({ id });
+      await this.users.confirmJournalRecovery(
+        user,
+        deviceId,
+        state.primary_proof,
+      );
+      return { sent: true };
+    }
+    const code = body.code;
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code))
+      throw new BadRequestException();
+    await this.db.transaction(async (m) => {
+      const user = await m
+        .getRepository(User)
+        .findOneOrFail({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      const current = await control(m, id);
+      const sessions = m.getRepository(UserSession);
+      if (
+        !current ||
+        current.primary_proof !== state.primary_proof ||
+        current.primary_device !== state.primary_device ||
+        !(await sessions.exist({ where: memberWhere }))
+      )
+        throw new ForbiddenException();
+      await this.users.confirmJournalRecovery(
+        user,
+        deviceId,
+        current.primary_proof,
+        code,
+      );
+      await sessions.delete({ userId: id, deviceId: current.primary_device });
+      await m.query(
+        'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
+        [id, deviceId, hash],
+      );
+    });
+    this.sessions.deviceDisconnected.next({
+      userId: id,
+      deviceId: state.primary_device,
+    });
+    this.sessions.journalDevicesChanged.next(id);
+    return { saved: true };
   }
 
   @Post('change')

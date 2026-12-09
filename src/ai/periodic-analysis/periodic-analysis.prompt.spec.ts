@@ -75,6 +75,14 @@ describe('compact live periodic system prompt', () => {
       expect(prompt).toContain('Do not generate a capsule');
       expect(prompt).not.toContain('Also return a capsule');
       expect(prompt).not.toContain('"capsule":"summary"');
+      expect(prompt.includes("today's sources inform the capsule")).toBe(
+        kind === 'day',
+      );
+      if (kind === 'day') {
+        expect(prompt).toContain('compare a concrete earlier episode');
+        expect(prompt).toContain('plausible psychological mechanism');
+        expect(prompt).toContain('what observable change would help test');
+      }
       if (kind === 'week') expect(prompt).toContain('missingDays are unknown');
       if (kind === 'year')
         expect(prompt).toContain('missingMonths are unknown');

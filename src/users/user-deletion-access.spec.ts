@@ -22,12 +22,23 @@ import { GeoAccessService } from '../common/geo-access/geo-access.service';
 import { CustomThrottlerGuard } from '../common/guards/custom-throttler.guard';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { proofHash } from '../auth/journal-device-access';
+import { JwtStrategy } from '../auth/strategies/jwt.strategy';
+import { userAccessClaims } from '../auth/user-access-claims';
 
 // All identities, keys, repositories and mail delivery are synthetic. Exercise
 // the real HTTP controller and Passport strategy, never a deployed API or DB.
 describe('Account deletion HTTP access', () => {
   const secret = 'local-deletion-regression-admin-secret';
   const jwt = new JwtService({ secret });
+  const beforeSecret = process.env.JWT_SECRET;
+  const appSecret = 'local-app-secret';
+  const identity = {
+    id: 41,
+    uuid: 'test-owner',
+    password: 'test-hash',
+    email: 'fixture@example.com',
+  };
   let app: INestApplication;
   const deleteUser = jest.fn(async (_id: number) => undefined);
   const findAdmin = jest.fn<AdminsService['findById']>();
@@ -43,6 +54,10 @@ describe('Account deletion HTTP access', () => {
   }));
   const send = jest.fn(async () => undefined);
   const sendCode = jest.fn(async (_email: string) => ({ status: 'SENT' }));
+  const proof = 'a'.repeat(43);
+  let managed = false;
+  let users: UsersService;
+  const deleted = jest.fn();
 
   function token(payload: Record<string, unknown> = {}) {
     return jwt.sign(
@@ -52,6 +67,7 @@ describe('Account deletion HTTP access', () => {
   }
 
   beforeEach(async () => {
+    process.env.JWT_SECRET = appSecret;
     deleteUser.mockReset().mockResolvedValue(undefined);
     findAdmin.mockReset().mockResolvedValue({
       id: 7,
@@ -64,10 +80,33 @@ describe('Account deletion HTTP access', () => {
     send.mockClear();
     sendCode.mockClear();
     // Preserve the real verified-deletion orchestration, stub only boundaries.
-    const users = Object.assign(
+    managed = false;
+    deleted.mockClear();
+    const manager = {
+      query: async () =>
+        managed
+          ? [{ primary_device: 'main', primary_proof: proofHash(proof) }]
+          : [],
+      getRepository: () => ({
+        findOneOrFail: findByEmail,
+        exist: async () => true,
+      }),
+    };
+    users = Object.assign(
       Object.create(UsersService.prototype) as UsersService,
       {
         deleteUser,
+        findById: () => identity,
+        usersRepository: {
+          manager: {
+            transaction: (work: (m: typeof manager) => Promise<void>) =>
+              work(manager),
+          },
+        },
+        deleteUserData: (id: number) => deleteUser(id),
+        accountDeleted: { next: deleted },
+        settingsChanges: { next: jest.fn() },
+        sessionsService: { credentialsChanged: { next: jest.fn() } },
         findByEmail,
         codeCore: { verify },
         emailsService: { send },
@@ -82,6 +121,7 @@ describe('Account deletion HTTP access', () => {
       controllers: [UsersController],
       providers: [
         AdminJwtStrategy,
+        JwtStrategy,
         { provide: ConfigService, useValue: { get: () => secret } },
         { provide: AdminsService, useValue: { findById: findAdmin } },
         { provide: UsersService, useValue: users },
@@ -96,6 +136,8 @@ describe('Account deletion HTTP access', () => {
 
   afterEach(async () => {
     await app?.close();
+    if (beforeSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = beforeSecret;
   });
 
   it('rejects an unauthenticated request before deleting anything', async () => {
@@ -210,6 +252,67 @@ describe('Account deletion HTTP access', () => {
       .expect(200);
     expect(sendCode).toHaveBeenCalledWith('fixture@example.com');
     expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('requires the current primary for a paired account even with a valid email code', async () => {
+    managed = true;
+    const email = 'fixture@example.com';
+    await request(app.getHttpServer())
+      .post('/users/delete-account-by-verification-code')
+      .send({ email, code: '123456', deviceId: 'main', proof })
+      .expect(403);
+    for (const actor of [
+      { id: 41, deviceId: 'member', proof },
+      { id: 41, deviceId: 'main', proof: 'b'.repeat(43) },
+      { id: 42, deviceId: 'main', proof },
+      { id: 41, deviceId: 'web-browser', proof },
+    ]) {
+      await expect(
+        users.deleteAccountByVerificationCode(email, '123456', actor),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    expect(deleteUser).not.toHaveBeenCalled();
+    expect(deleted).not.toHaveBeenCalled();
+    const remove = (deviceId: string) =>
+      request(app.getHttpServer())
+        .post('/users/me/delete-account')
+        .auth(
+          jwt.sign(
+            { ...userAccessClaims(identity, appSecret), deviceId },
+            { secret: appSecret },
+          ),
+          { type: 'bearer' },
+        )
+        .set('X-Journal-Device-Proof', proof)
+        .send({ code: '123456' });
+    await remove('member').expect(403);
+    await remove('main').expect(200, { status: 'OK' });
+    expect(deleted).toHaveBeenCalledWith({ userId: 41, deviceId: 'main' });
+    expect(deleteUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the email code usable until the paired primary supplies its proof', async () => {
+    managed = true;
+    const submit = (deviceId: string, deviceProof?: string) =>
+      request(app.getHttpServer())
+        .post('/users/me/delete-account')
+        .auth(
+          jwt.sign(
+            { ...userAccessClaims(identity, appSecret), deviceId },
+            { secret: appSecret },
+          ),
+          { type: 'bearer' },
+        )
+        .send({ code: '123456', proof: deviceProof });
+    const missing = await submit('main').expect(400);
+    expect(missing.body.code).toBe('DEVICE_PROOF_REQUIRED');
+    await submit('member', proof).expect(403);
+    await submit('main', 'b'.repeat(43)).expect(403);
+    expect(verify).not.toHaveBeenCalled();
+    expect(deleteUser).not.toHaveBeenCalled();
+    await submit('main', proof).expect(200, { status: 'OK' });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(deleteUser).toHaveBeenCalledTimes(1);
   });
 
   it('keeps verified self-deletion available without an admin or app token', async () => {

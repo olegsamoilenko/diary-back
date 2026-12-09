@@ -262,25 +262,28 @@ describe('Settings update ownership', () => {
     expect(rows.get(2222)).toEqual(foreignBefore);
   });
 
-  it('keeps explicit theme and onboarding writes on the server-selected row', async () => {
-    const themeSelection = { family: 'coast', mode: 'dark' };
-    await send({
-      id: 2222,
-      user: { id: 222 },
-      lang: 'en',
-      themeSelection,
-      onboardingVariant: 'quick-start',
-    }).expect(201);
-    expect(rows.get(1111)).toMatchObject({
-      lang: 'en',
-      themeSelection,
-      onboardingVariant: 'quick-start',
-    });
-    expect(update.mock.calls.every(([criteria]) => criteria.id === 1111)).toBe(
-      true,
-    );
-    expect(rows.get(2222)).toEqual(foreignBefore);
-  });
+  it.each(['quick-start', 'quick-start-no-entry', 'pastel-refined-no-entry'])(
+    'keeps explicit theme and onboarding %s writes on the server-selected row',
+    async (onboardingVariant) => {
+      const themeSelection = { family: 'coast', mode: 'dark' };
+      await send({
+        id: 2222,
+        user: { id: 222 },
+        lang: 'en',
+        themeSelection,
+        onboardingVariant,
+      }).expect(201);
+      expect(rows.get(1111)).toMatchObject({
+        lang: 'en',
+        themeSelection,
+        onboardingVariant,
+      });
+      expect(
+        update.mock.calls.every(([criteria]) => criteria.id === 1111),
+      ).toBe(true);
+      expect(rows.get(2222)).toEqual(foreignBefore);
+    },
+  );
 
   it('does not overwrite an existing theme or onboarding choice during initialization', async () => {
     const current = { family: 'sakura', mode: 'dark' };

@@ -131,8 +131,19 @@ export function withResponseLanguageReminder(
   );
 }
 
+function plannerExecutionBlock(
+  params: BuildResponseSystemPromptParams,
+): string {
+  return params.plannerCreation === true && !usesStructuredPlannerAction(params)
+    ? plannerCreationResponseInstruction(
+        params.plannerCreationVersion === 2 && params.plannerChangesSupported,
+      )
+    : '';
+}
+
 export function buildResponseSystemPromptParts(
   params: BuildResponseSystemPromptParams,
+  plannerExecution = plannerExecutionBlock(params),
 ): ResponseSystemPromptParts {
   return {
     profileContext: `[USER_PROFILE]\nName:${params.userName?.trim() || '[unknown]'}.${params.aboutMe ? '\nABOUT THE USER\n' + params.aboutMe : ''}`,
@@ -157,26 +168,31 @@ export function buildResponseSystemPromptParts(
             params.imageActions,
           )
         : '',
-      params.plannerCreation === true && !usesStructuredPlannerAction(params)
-        ? plannerCreationResponseInstruction(
-            params.plannerCreationVersion === 2 &&
-              params.plannerChangesSupported,
-          )
-        : '',
+      plannerExecution,
       params.languageBlock,
     ]),
   };
 }
 export function buildResponseSystemPrompt(
   params: BuildResponseSystemPromptParams,
+  plannerExecution?: string,
 ): string {
-  const parts = buildResponseSystemPromptParts(params);
+  const parts = buildResponseSystemPromptParts(params, plannerExecution);
   return joinPromptBlocks([
     parts.stablePrefix,
     parts.profileContext,
     parts.contextInstructions ?? '',
     parts.dynamicSuffix,
   ]);
+}
+
+export function buildConversationSystemPrompt(
+  params: BuildResponseSystemPromptParams,
+) {
+  return {
+    system: buildResponseSystemPrompt(params, ''),
+    plannerExecution: plannerExecutionBlock(params),
+  };
 }
 
 /** Live consumers keep profile evidence outside the system instruction. */

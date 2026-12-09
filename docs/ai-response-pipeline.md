@@ -1,14 +1,28 @@
 ## Provider models and release order (5 December 2026)
 
+## Authorship in retrieved journal history
+
+For an entry, check-in or their follow-up, the mobile client projects the frozen selection into provider messages. A source digest and each dated follow-up question have the user role. The capsule extracted from that reply immediately follows with the assistant role and an explicit extracted-memory label. This preserves the distinction between a user observation and a hypothesis previously offered by Nemory. Facts, commitments and day briefs remain context data. The selection and its timestamps are reused from storage. If the structured data does not reproduce the frozen text, the saved text takes precedence.
+
+Memory-enabled standalone chats store this sequence once in the existing journal snapshot. The backend also accepts older text snapshots. The cache breakpoint follows the complete journal snapshot. Verbatim turns of the active chat follow it.
+
+Luna writes new assistant extracts directly in the configured language. The assistant role already identifies Nemory. Extracts preserve the degree of certainty expressed in the reply, the source of someone else's claim, and whether an action was suggested, accepted, promised or completed. This applies to initial entry and check-in reflections and to dialogue extraction, including memory-enabled standalone chats.
+
+Entry, check-in and dialogue capsules use the same wording policy for user and assistant prose, including memory-enabled chats. Up to 200 tokens, Luna removes repetition or padding only when the result can be shorter without changing the meaning. An empty or equally long or longer candidate keeps the original. Above 200 tokens the target is 50–65% of the original length, subject to fidelity. Independently extracted facts, strategies and promises retain their own selection rules.
+
 ## Durable user facts from dialogue turns (7 December 2026)
 
 The V2 dialog extraction request opts in by sending `knownDurableFacts` (an empty array is valid). Only then can the same capsule response include an additional top-level `durableUserFacts` array. The existing `user.userMemory` remains a list of strings local to the turn. Legacy requests retain their prompt and wire shape. Mobile stores eligible facts with the user's message in the capsule transaction and checks active memory for duplicates. The first question of a memory-enabled standalone chat already saves its durable facts during initial entry-style retrieval. Isolated conversations use their actions-only route.
 
 ## Standalone conversation journal memory (7 December 2026)
 
-The first locally saved question fixes the choice for the lifetime of the chat. Missing consent, including in older clients and rows, selects chat-only mode. An opted-in client retrieves journal context with the first question and saves the snapshot and source retrieval index together. Subsequent turns send the same snapshot alongside the usual dialogue history. The conversation DTO accepts the optional flag and snapshot. The response builder includes the recalled material as user-role historical data only with explicit consent. Completed opted-in turns use the existing dialogue capsule, commitment and planner extraction path once. Chat-only turns retain their existing actions-only extraction.
+The first locally saved question fixes the choice for the lifetime of the chat. Missing consent, including in older clients and rows, selects chat-only mode. An opted-in client retrieves journal context with the first question and saves the snapshot and source retrieval index together. Subsequent turns send the same snapshot alongside the usual dialogue history. The conversation DTO accepts the optional flag and snapshot. The response builder includes recalled material only with explicit consent. New snapshots carry separate user turns and archived assistant extracts. Older plain-text conversation snapshots retain their original representation. Completed opted-in turns use the existing dialogue capsule, commitment and planner extraction path once. Chat-only turns retain their existing actions-only extraction.
 
 In an opted-in standalone conversation, the saved journal context follows the system prompt and precedes the growing history. Providers using explicit cache boundaries receive a boundary at the end of that context from the first turn onward. Actual cache reads are reported in provider usage.
+
+For chat-only turns the mobile planner marker determines whether any action is eligible. Without a creation or change the backend closes the usage cycle and returns empty actions without invoking Luna. For an eligible planner action, Luna uses the existing dialogue extraction cache boundary for stable instructions. The exchange, lookup data and allowed audio IDs are outside that boundary. Provider usage determines whether the prefix qualified for a cache write or read.
+
+Standalone chats generate the planner execution marker once per request. The history notice carries that instruction outside the reusable prefix. Its tokens count toward the history budget, and Terra places it after the current question on the wire.
 
 For standalone Terra chats, media resolution processes the current question in its original final position. The request then places the question before the history notice. Chat Completions (text) and Responses (images) both mark the user input following each of the two most recent answers. The next turn can replay the previous question through that same boundary, including its attachments.
 
@@ -574,6 +588,8 @@ Frontend buildDialogsPrompt sends all completed stored turns verbatim with the e
 
 Development diagnostics: .tmp/ai-requests writes one .json exact final SDK payload and one .md reading copy per provider request (streaming and nonstreaming, all providers). Markdown contains only ordered model-input messages with readable context fields; JSON retains request parameters and actual cache markers. Full responses, usage, context assembly and persistence events remain in .tmp/context-audit-YYYY-MM-DD.jsonl/.md. No credentials or transport headers are logged; production logging is disabled. File evidence is asynchronous and a missing log is not evidence that a request matched.
 
+In a development build with Debug enabled, an authorized mobile debugger may opt in on its own entry/check-in stream socket. The transport associates the successful provider HTTP JSON body with that generation and preserves provider field and message order. Inline image bytes use the existing digest placeholder. The app stores the completed request in the originating encrypted vault, outside the journal sync tables. Get entries exposes initial context and each saved assistant turn's context and changes relative to the immediately preceding captured turn. Missing evidence is null. This view does not feed the next model request.
+
 Tests cover real generateComment assembly across initial and seven dialog turns, retained cache endpoints, unchanged text through provider adapters, mode separation, optional short output, one-time welcome and shared billing. Mock tests are not proof of a real cache hit. Next validation is user-led entry/check-in generation plus consecutive dialogs, comparing final payloads and provider usage.
 
 ### Qwen automatic-cache comparison — current mode, 20 September 2026
@@ -663,6 +679,8 @@ Approved frontend final context assembly adds canonical entry IDs, plan IDs/occu
 
 
 ## 29 September: source blocks and separate Luna daily capsule
+
+The daily report explains mechanisms using evidence from the day, including exceptions and open questions. It compares prior capsules when relevant. Luna receives the current day's sources and the report separately. For the next daily or weekly analysis, the capsule preserves significant episodes from those sources even when the visible report omitted them. Prior comparison capsules are excluded from the day capsule input.
 
 See [capsule-blocks-20260929.md](capsule-blocks-20260929.md) for the current contracts, source timestamps and observation metrics, 850–900-token day capsule, usage types, fresh routine check-ins, and verification workflow. This supersedes the joint 900-character daily capsule described above; saved historical prompts remain unchanged.
 

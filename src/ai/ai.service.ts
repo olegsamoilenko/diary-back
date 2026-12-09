@@ -38,6 +38,7 @@ import {
   sourceCompressionInstruction,
 } from './utils/source-compression-policy';
 import {
+  ASSISTANT_EXTRACT_VOICE,
   SOURCE_CAPSULE_BLOCKS,
   SOURCE_CAPSULE_COMPRESSION,
   capsuleSourceTime,
@@ -154,6 +155,7 @@ import {
   estimateResponseOutputTokens,
   type ResponseOutputPurpose,
 } from './utils/response-reasoning';
+import { journalEvidenceMessage } from './utils/journal-history';
 import { readSavedSourceMessage } from './utils/saved-source-message';
 import {
   bindPlannerReview,
@@ -601,11 +603,12 @@ export class AiService {
       fetch: getAiDebugFetch(),
     });
     const anthropic = aiServiceConnection('anthropic');
-    this.anthropic = new Anthropic(
-      anthropic
+    this.anthropic = new Anthropic({
+      ...(anthropic
         ? { ...anthropic, authToken: null }
-        : { apiKey: process.env.ANTHROPIC_API_KEY },
-    );
+        : { apiKey: process.env.ANTHROPIC_API_KEY }),
+      fetch: getAiDebugFetch(),
+    });
   }
 
   private getQwenClient(): OpenAI {
@@ -977,7 +980,9 @@ export class AiService {
               ...part,
               // Evidence stays in the message sequence. Claude must not hoist it,
               // or the mode task, into its top-level system field.
-              message: { role: 'user' as const, content: part.message.content },
+              message: part.label.startsWith('memory_capsules_v2_context_')
+                ? journalEvidenceMessage(part.message)
+                : { role: 'user' as const, content: part.message.content },
             },
       );
     const messages: OpenAiMessage[] = promptMessageParts.map(
@@ -1306,9 +1311,19 @@ export class AiService {
 
         if (contextProtocol === 'memory_capsules_v2') {
           const dialogFlow = isDialog || isCheckinDialog;
-          const memoryContextMessage = debugMessages.find((message) =>
-            message.label.startsWith('memory_capsules_v2_context_'),
+          const memoryStart = debugMessages.findIndex(
+            (message) =>
+              message.label.startsWith('memory_capsules_v2_context_') &&
+              message.content.startsWith('[MEMORY_CAPSULES_V2]'),
           );
+          const memoryMessages: typeof debugMessages = [];
+          for (const message of debugMessages.slice(
+            memoryStart < 0 ? debugMessages.length : memoryStart,
+          )) {
+            if (!message.label.startsWith('memory_capsules_v2_context_')) break;
+            memoryMessages.push(message);
+            if (message.content.endsWith('[/MEMORY_CAPSULES_V2]')) break;
+          }
           const currentMessageLabel = dialogFlow
             ? 'current_dialog_question'
             : isCheckin
@@ -1328,7 +1343,9 @@ export class AiService {
           const previousDialogMessages = debugMessages.filter((message) =>
             message.label.startsWith('previous_dialog_message_'),
           );
-          const memoryContextContent = memoryContextMessage?.content ?? '';
+          const memoryContextContent = memoryMessages
+            .map((message) => message.content)
+            .join('\n');
           const relevantContent = extractPromptSection(
             memoryContextContent,
             'RELEVANT_PREVIOUS_ENTRIES',
@@ -1367,7 +1384,10 @@ export class AiService {
           const commitmentsUsage = partUsage(sectionTokenCounts[1] ?? 0);
           const userMemoryUsage = partUsage(sectionTokenCounts[2] ?? 0);
           const dayDiscussionUsage = partUsage(sectionTokenCounts[3] ?? 0);
-          const memoryContextTokens = memoryContextMessage?.contentTokens ?? 0;
+          const memoryContextTokens = memoryMessages.reduce(
+            (sum, message) => sum + message.contentTokens,
+            0,
+          );
           const wrappersTokens = Math.max(
             0,
             memoryContextTokens -
@@ -1921,7 +1941,7 @@ an emotion the user did not express.
 
   private async buildMemoryCapsuleOutputRules(
     userId: number,
-    fallbackText: string,
+    fallbackText: string | undefined,
     preservePlannerText = false,
   ): Promise<string> {
     let configuredLanguage: string | null = null;
@@ -1940,9 +1960,10 @@ an emotion the user did not express.
           CONVERSATION_LANGUAGE_LABELS_EN[configuredLanguage] ??
           configuredLanguage
         }. Write generated prose in that language.`
-      : `No configured conversation language is available. Write generated prose in the dominant language of the source text below. If it is mixed, use the language of its first complete sentence. Source-language sample: ${JSON.stringify(
-          fallbackText.slice(0, 240),
-        )}`;
+      : 'No configured conversation language is available. Write generated prose in the dominant language of the source text below. If it is mixed, use the language of its first complete sentence.' +
+        (fallbackText === undefined
+          ? ''
+          : ` Source-language sample: ${JSON.stringify(fallbackText.slice(0, 240))}`);
 
     return `
 OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
@@ -2839,19 +2860,21 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
       messages: cachePayload.messages,
       stream: false as const,
     };
-    writeAiRequestDebug({
+    const debugRequestId = writeAiRequestDebug({
       mode,
       payload: requestParams,
       stablePrefix: promptCacheStablePrefix,
     });
-    const response = await this.anthropic.messages.create(
-      requestParams,
-      outputPurpose === 'tier_response'
+    const response = await this.anthropic.messages.create(requestParams, {
+      ...(outputPurpose === 'tier_response'
         ? { maxRetries: 0, timeout: 600_000 }
         : outputLimit
           ? { maxRetries: 0 }
-          : undefined,
-    );
+          : {}),
+      ...(debugRequestId
+        ? { headers: { 'X-Client-Request-Id': debugRequestId } }
+        : {}),
+    });
 
     const rawText = Array.isArray(response.content)
       ? response.content
@@ -3269,15 +3292,17 @@ OUTPUT LANGUAGE AND PRODUCT NAME (CRITICAL):
       messages: cachePayload.messages,
       stream: true as const,
     };
-    writeAiRequestDebug({
+    const debugRequestId = writeAiRequestDebug({
       mode,
       payload: requestParams,
       stablePrefix: promptCacheStablePrefix,
     });
-    const stream = await this.anthropic.messages.create(
-      requestParams,
-      runtime ? { signal: runtime.signal, maxRetries: 0 } : undefined,
-    );
+    const stream = await this.anthropic.messages.create(requestParams, {
+      ...(runtime ? { signal: runtime.signal, maxRetries: 0 } : {}),
+      ...(debugRequestId
+        ? { headers: { 'X-Client-Request-Id': debugRequestId } }
+        : {}),
+    });
 
     let fullText = '';
     let usage: ClaudeUsage | undefined;
@@ -4540,6 +4565,23 @@ ${currentUserInput}
     userId: number,
     dto: ExtractAssistantMemoryCapsuleV2Dto,
   ): Promise<ExtractAssistantMemoryCapsuleV2Response> {
+    // An isolated chat exports no memories or legacy actions. Only a planner
+    // operation authorized by the calling client can produce a result here.
+    if (
+      dto.conversationOnly &&
+      !dto.plannerCreationSupported &&
+      !dto.plannerChangesSupported
+    ) {
+      this.completeAiPromptUsageCycle(
+        dto.timingTraceId,
+        'extract_nemory_actions',
+      );
+      return {
+        ...this.emptyAssistantMemoryCapsuleV2(),
+        ...plannerCreationBoundary(dto.plannerCreationVersion, false),
+        reminderSelectionRequired: false,
+      };
+    }
     if (dto.conversationOnly)
       dto = {
         ...dto,
@@ -4569,7 +4611,7 @@ ${currentUserInput}
       : '';
     const outputLanguageRules = await this.buildMemoryCapsuleOutputRules(
       userId,
-      text,
+      dto.conversationOnly ? undefined : text,
       dto.plannerCreationSupported === true,
     );
     const topics =
@@ -4596,7 +4638,8 @@ ${currentUserInput}
       ? reminderCalendarDays(dto.currentLocalDate ?? sourceLocal?.split(' ')[0])
       : undefined;
     const prompt = dto.actionsOnly
-      ? (dto.plannerChangesSupported === true ||
+      ? (dto.conversationOnly ||
+          dto.plannerChangesSupported === true ||
           (dto.plannerCreationSupported === true &&
             dto.plannerCreationVersion === 2)
           ? buildNemoryActionsPromptParts
@@ -4633,8 +4676,8 @@ ${capsuleSourceTime(dto.sourceAt, dto.timezone)}
 - Shorten the explanation while retaining its mechanism: what may trigger what and why,
   according to Nemory. Keep explicit uncertainty; do not turn a possibility into a diagnosis.
   Remove greetings, praise and repeated reassurance only when they add no distinct meaning.
-- Attribute interpretations to Nemory and label uncertainty. Check factual claims against
-  CURRENT USER TEXT. Repeated user facts belong only as context for the response block.
+- ${ASSISTANT_EXTRACT_VOICE}
+- Check factual claims against CURRENT USER TEXT. Repeated user facts belong only as context for the response block.
 - The app attaches source time to the response capsule. Do not repeat it in each content item; retain different event dates and relative-time meaning.
 - These blocks are a capsule of the response, not evidence that the user accepted advice.
 
@@ -4790,13 +4833,13 @@ Ignore hypothetical/quoted requests and proposals; never execute an assistant su
 without user authorization. Date without time defaults to 09:00 local; time without date
 means its nearest future occurrence. Clarify only unresolved timing. ${dto.plannerChangesSupported ? 'Use only plannerChange for existing planners.' : REMINDER_CREATION_ONLY_RULE}
 
-${dto.actionsOnly ? 'ACTION-ONLY REQUEST: Return assistantMemory=[]; do not summarize the response. Extract commitments, commitmentUpdates, scheduledReminders and scheduledReminderUpdates only.' : this.countStringTokens([text], AiModel.GPT_6_LUNA) <= 500 ? 'Short response: return assistantMemory=[]; the application retains the full original. Still extract all explicit actions and promises.' : 'For assistantMemory aim for 50–65% of original prose tokens; preserve all distinct meanings, mechanisms and emotions without padding.'}
+${dto.actionsOnly ? 'ACTION-ONLY REQUEST: Return assistantMemory=[]; do not summarize the response. Extract commitments, commitmentUpdates, scheduledReminders and scheduledReminderUpdates only.' : sourceCompressionInstruction(this.countStringTokens([text], AiModel.GPT_6_LUNA), 'assistantMemory')}
 
 Return exactly one JSON object, without Markdown:
 {
   "schemaVersion": 2,${dto.plannerChangesSupported && dto.plannerChatActions ? chatChangeCapsuleFields : ''}
   "assistantMemory": [
-    {"kind":"strategy","topic":"work","content":"Focuses on checking available capacity before accepting additional work","importance":4}
+    {"kind":"strategy","topic":"work","content":"Suggested checking available capacity before accepting additional work","importance":4}
   ],
   "commitments": [
     {"kind":"promise","promiseKey":"follow_up.example","promiseKind":"follow_up","topic":"work","content":"...","importance":4,"duration":"ongoing","status":"open","triggerTags":[]}
@@ -4814,6 +4857,13 @@ ASSISTANT RESPONSE:
 """${text}"""
     `.trim();
 
+    const audioReferences =
+      dto.plannerCreationSupported === true &&
+      !dto.plannerChangesSupported &&
+      dto.plannerCreationVersion === 2
+        ? '\nALLOWED AUDIO REFERENCES: ' +
+          JSON.stringify(dto.allowedPlannerAudioIds ?? [])
+        : '';
     const plannerInstructions =
       dto.plannerChangesSupported === true
         ? dto.plannerChatActions
@@ -4827,10 +4877,7 @@ ASSISTANT RESPONSE:
               dto.plannerCreationVersion,
               dto.eventWeeklyIntervalSupported === true,
             ) +
-            (dto.plannerCreationVersion === 2
-              ? '\nALLOWED AUDIO REFERENCES: ' +
-                JSON.stringify(dto.allowedPlannerAudioIds ?? [])
-              : '') +
+            (dto.conversationOnly ? '' : audioReferences) +
             '\nplannerCreationSupported=true'
           : '';
     const extractionPrompt: MemoryCapsuleExtractionPrompt =
@@ -4839,6 +4886,9 @@ ASSISTANT RESPONSE:
         : {
             ...prompt,
             staticPrompt: prompt.staticPrompt + '\n' + plannerInstructions,
+            dynamicPrompt:
+              prompt.dynamicPrompt +
+              (dto.conversationOnly ? audioReferences : ''),
           };
     let usage: ExtractAssistantMemoryCapsuleV2Response['usage'];
     const raw = await this.runMemoryCapsuleExtraction(
@@ -4855,6 +4905,10 @@ ASSISTANT RESPONSE:
       dto.timingTraceId,
       false,
       {
+        ...(dto.conversationOnly && {
+          sourceType: 'dialog' as const,
+          cacheStaticPrefix: true,
+        }),
         modelOverride: AiModel.GPT_6_LUNA,
         onUsage: (value) => {
           usage = value;
@@ -5444,7 +5498,7 @@ USER CAPSULE:
   decision, intention, constraint or clarification, set representation to
   "digest" and compress every meaningful block into concise clauses in the user's language.
   Follow the per-source compression policy in DYNAMIC INPUT; no fixed character cap.
-- If already short, set representation to "verbatim" and return empty text;
+- If already concise, set representation to "verbatim" and return empty text;
   the application keeps the complete original, without paying to reproduce it.
 - The capsule text must retain the meaning needed to understand Nemory's
   response later. Do not diagnose or invent continuity. Preserve past versus current
@@ -5507,6 +5561,7 @@ TAGS:
 - GLOBAL TAG CATALOG and PERSONAL TAG CATALOG are supplied in DYNAMIC INPUT.
 
 ASSISTANT CAPSULE:
+- ${ASSISTANT_EXTRACT_VOICE}
 - text is a compact summary of what Nemory actually answered in this turn. It
   exists only to preserve continuity when older turns of the CURRENT dialog no
   longer fit verbatim in the prompt. Preserve the answer's main conclusion,
@@ -5515,14 +5570,14 @@ ASSISTANT CAPSULE:
   validation, repetition, examples and rhetorical padding.
 - Compress each meaningful answer block into concrete clauses in the response language.
   Preserve mechanisms, emotions, uncertainty, conditions, decisions and corrections.
-  Aim for 50–65% of the answer's token size; never delete distinct meaning to meet a
-  percentage. This is a dialog capsule, not long-term memory. No fixed character cap.
+  Follow the per-source compression policy for assistant.text in DYNAMIC INPUT.
+  This is a dialog capsule, not long-term memory. No fixed character cap.
 - assistantMemory preserves the meaningful blocks of THIS response for later analysis:
   the answer to the actual question, explanations and hypotheses with their reasoning,
   useful conclusions, concrete suggestions and decisions, including situational ones.
   Keep a helpful explanation even when the response also gives practical steps;
   do not reduce an explanatory answer to a list of recommendations.
-  Attribute unconfirmed explanations to Nemory; retain them as hypotheses, not facts.
+  When the reply offers possible explanations, retain them as hypotheses, not facts.
 - Avoid a verbatim retelling. Omit
   greetings, validation, jokes, examples, rhetorical padding, ordinary advice
   that is generic and interchangeable between users, and observations that
@@ -5603,8 +5658,8 @@ Return exactly:
     "userMemory": ["Prepares for a difficult manager conversation"]
   },
   "assistant": {
-    "text": "Nemory recommended checking available capacity before accepting more work and then giving the manager one clear answer",
-    "assistantMemory": ["Checks available capacity before accepting additional work"]
+    "text": "Suggested checking available capacity before accepting more work and then giving the manager one clear answer",
+    "assistantMemory": ["Suggested checking available capacity before accepting additional work"]
   },
   "commitments": [
     {"kind":"promise","promiseKey":"follow_up.example","promiseKind":"follow_up","topic":"work","content":"...","importance":4,"duration":"ongoing","status":"open","triggerTags":[]}
@@ -5688,10 +5743,11 @@ Ignore hypothetical/quoted requests and proposals; never execute an assistant su
 without user authorization. Date without time defaults to 09:00 local; time without date
 means its nearest future occurrence. Clarify only unresolved timing. ${dto.plannerChangesSupported ? 'Use only plannerChange for existing planners.' : REMINDER_CREATION_ONLY_RULE}
 
-${sourceCompressionInstruction(this.countStringTokens([userText], AiModel.GPT_6_LUNA)).replace(/userDigest/g, 'user.text')}
+${sourceCompressionInstruction(this.countStringTokens([userText], AiModel.GPT_6_LUNA), 'user.text')}
 CURRENT USER MESSAGE:
 """${userText}"""
 
+${sourceCompressionInstruction(this.countStringTokens([assistantText], AiModel.GPT_6_LUNA), 'assistant.text')}
 NEMORY RESPONSE:
 """${assistantText}"""
     `.trim();

@@ -24,6 +24,7 @@ import {
 } from '@nestjs/websockets';
 import { TiktokenModel } from 'tiktoken';
 import { AiService } from '../ai.service';
+import { withMobileRequestCapture } from '../utils/ai-request-debug';
 import type { AiContentMode } from '../ai.service';
 import {
   OpenAiMessage,
@@ -53,6 +54,21 @@ import {
 })
 export class AiGateway implements OnGatewayConnection {
   private readonly logger = new Logger(AiGateway.name);
+
+  private generateForDevice(
+    client: AuthenticatedSocket,
+    ...args: Parameters<AiService['generateComment']>
+  ) {
+    const generate = () => this.aiService.generateComment(...args);
+    if (!client.data?.captureModelContext) return generate();
+    return withMobileRequestCapture(
+      args[12] ?? 'entry',
+      (context) => {
+        if (!client.disconnected) client.emit('ai_debug_context', context);
+      },
+      generate,
+    );
+  }
 
   private emitCreditError(
     client: AuthenticatedSocket,
@@ -325,7 +341,8 @@ export class AiGateway implements OnGatewayConnection {
       let firstResponseChunk = true;
 
       markBackendAiTiming(this.logger, timing, 'ai_service_start');
-      const result = await this.aiService.generateComment(
+      const result = await this.generateForDevice(
+        client,
         userId,
         aboutMe ?? '',
         userMemory,
@@ -571,7 +588,8 @@ export class AiGateway implements OnGatewayConnection {
       let firstResponseChunk = true;
 
       markBackendAiTiming(this.logger, timing, 'ai_service_start');
-      const result = await this.aiService.generateComment(
+      const result = await this.generateForDevice(
+        client,
         userId,
         aboutMe ?? '',
         userMemory,
@@ -813,7 +831,8 @@ export class AiGateway implements OnGatewayConnection {
     if (client.disconnected) return;
     const cancellation = this.watchStreamDisconnect(client);
     try {
-      const result = await this.aiService.generateComment(
+      const result = await this.generateForDevice(
+        client,
         userId,
         aboutMe ?? '',
         userMemory,

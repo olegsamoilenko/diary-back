@@ -9,7 +9,18 @@ describe('public onboarding config', () => {
     (variant) => {
       expect(
         buildOnboardingConfig({ ONBOARDING_WELCOME_VARIANT: variant }),
-      ).toEqual({ schemaVersion: 1, variant, campaign: 'welcome-v1' });
+      ).toEqual({
+        schemaVersion: 1,
+        variant,
+        campaign: 'welcome-v1',
+        showFirstEntry: true,
+      });
+      expect(
+        buildOnboardingConfig({
+          ONBOARDING_WELCOME_VARIANT: variant,
+          ONBOARDING_SHOW_FIRST_ENTRY: 'false',
+        }),
+      ).toMatchObject({ variant, showFirstEntry: false });
     },
   );
   it('uses pastel for absent or unsupported server values', () => {
@@ -17,6 +28,7 @@ describe('public onboarding config', () => {
       schemaVersion: 1,
       variant: 'pastel-refined',
       campaign: 'welcome-v1',
+      showFirstEntry: true,
     });
     expect(
       buildOnboardingConfig({
@@ -43,6 +55,7 @@ describe('public onboarding config', () => {
       schemaVersion: 1,
       variant: 'pastel-refined',
       campaign: 'book-20261008',
+      showFirstEntry: true,
     });
   });
   it('serves current environment without changing the old tooltip contract', () => {

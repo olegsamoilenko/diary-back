@@ -32,6 +32,8 @@ export class UserSettings {
     | 'journal-collage'
     | 'pastel-refined'
     | 'quick-start'
+    | 'quick-start-no-entry'
+    | 'pastel-refined-no-entry'
     | 'direct-entry'
     | null;
 

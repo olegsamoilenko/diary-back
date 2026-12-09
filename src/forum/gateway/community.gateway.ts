@@ -24,8 +24,24 @@ export class CommunityGateway implements OnGatewayConnection {
       server.to(`community:user:${id}`).emit('settings_changed');
     });
     this.changes.add(
+      this.usersService.accountDeleted.subscribe(({ userId, deviceId }) => {
+        const room = server.to(`community:user:${userId}`);
+        (deviceId ? room.except(`device:${userId}:${deviceId}`) : room).emit(
+          'account_deleted',
+          { userId },
+        );
+      }),
+    );
+    this.changes.add(
       this.usersService.credentialsChanged.subscribe((id) => {
         server.in(`community:user:${id}`).disconnectSockets(true);
+      }),
+    );
+    this.changes.add(
+      this.usersService.journalChanged.subscribe((id) => {
+        server
+          .to(id === null ? 'community' : `community:user:${id}`)
+          .emit('journal_changed');
       }),
     );
     this.changes.add(
@@ -64,6 +80,7 @@ export class CommunityGateway implements OnGatewayConnection {
     await client.join(`community:user:${user.id}`);
     if (user.deviceId) await client.join(`device:${user.id}:${user.deviceId}`);
     client.emit('settings_changed');
+    client.emit('journal_changed');
   }
 
   emitCommunityUnreadChanged() {

@@ -18,6 +18,9 @@ const {
 } = require('../src/migrations/1796587200000-RecordDevicePairings');
 
 const port = Number(process.env.NEMORY_DEVICE_TEST_PORT);
+const {
+  JournalRecoveryGeneration1796774400000,
+} = require('../src/migrations/1796774400000-JournalRecoveryGeneration');
 test(
   'journal primary, Android and browser membership, transfer, revocation and recovery',
   { skip: !port },
@@ -34,6 +37,8 @@ test(
         password: text,
         role: text,
         isRegistered: { type: Boolean },
+        email: text,
+        emailVerified: { type: Boolean },
       },
     });
     const sessionSchema = new EntitySchema({
@@ -61,7 +66,7 @@ test(
       port,
       username: 'postgres',
       database: 'postgres',
-      password: '',
+      password: process.env.NEMORY_DEVICE_TEST_PASSWORD || '',
       entities: [userSchema, sessionSchema],
       extra: { max: 1 },
     });
@@ -70,13 +75,14 @@ test(
       // All names resolve exclusively to connection-local temporary tables.
       await db.query('DISCARD TEMP');
       await db.query(
-        'CREATE TEMP TABLE users(id serial PRIMARY KEY, uuid text, password text,role text,"isRegistered" boolean)',
+        'CREATE TEMP TABLE users(id serial PRIMARY KEY, uuid text, password text,role text,"isRegistered" boolean,email text,"emailVerified" boolean default false)',
       );
       await db.query('SET search_path TO pg_temp');
       await db.query(`CREATE TEMP TABLE user_sessions(id serial PRIMARY KEY,"userId" int REFERENCES users(id),"deviceId" text,
       "refreshTokenHash" text,"refreshTokenHistory" jsonb,"devicePubKey" text,"userAgent" text,ip text,"createdAt" timestamp default now(),
       UNIQUE("userId","deviceId"))`);
       await new RecordDevicePairings1796587200000().up(db);
+      await new JournalRecoveryGeneration1796774400000().up(db);
       const [user, clean] = await db.query(
         `INSERT INTO users(uuid,role,"isRegistered") VALUES ('journal','user',false),('fresh','user',false) RETURNING *`,
       );
@@ -91,8 +97,29 @@ test(
         {},
         {},
       );
+      let challenge;
       const api = new JournalDevicesController(db, sessions, {
         getUserSettings: async () => ({}),
+        confirmJournalRecovery: require('../src/users/users.service')
+          .UsersService.prototype.confirmJournalRecovery,
+        emailsService: {
+          send: async ([to]) => assert.equal(to, 'test@example.invalid'),
+        },
+        codeCore: {
+          send: async (purpose, subject) => {
+            challenge = JSON.stringify([purpose, subject]);
+            return { status: 'SENT', code: '123456' };
+          },
+          verify: async (purpose, subject, code) => {
+            if (
+              challenge !== JSON.stringify([purpose, subject]) ||
+              code !== '123456'
+            )
+              return { status: 'INVALID_CODE' };
+            challenge = undefined;
+            return { status: 'OK' };
+          },
+        },
       });
       const random = () => randomBytes(32).toString('base64url');
       const phone = random(),
@@ -218,6 +245,100 @@ test(
         ).role,
         'primary',
       );
+      await sessions.issueTokens(user, 'repeat-login', signingKey);
+      const repeat = { user: { id: user.id, deviceId: 'repeat-login' } };
+      assert.equal(
+        (
+          await api.status(repeat, {
+            proof: random(),
+            resumeInstallation: true,
+          })
+        ).role,
+        'unlinked',
+      );
+      assert.equal(
+        (
+          await api.status(repeat, {
+            proof: replacement,
+            resumeInstallation: true,
+          })
+        ).role,
+        'primary',
+      );
+      await assert.rejects(
+        sessions.requireMobileSession(user.id, recovered.deviceId),
+      );
+      await db.query(
+        'UPDATE users SET "isRegistered"=true, "emailVerified"=true, email=$2 WHERE id=$1',
+        [user.id, 'test@example.invalid'],
+      );
+      await link('trusted', 'android', 'repeat-login', replacement, tablet);
+      const trusted = { user: { id: user.id, deviceId: 'trusted' } };
+      const input = { proof: tablet };
+      await assert.rejects(api.recoverMember(trusted, { proof: random() }));
+      await api.recoverMember(trusted, input);
+      await assert.rejects(
+        api.recoverMember(trusted, { ...input, code: '000000' }),
+      );
+      assert.equal((await api.status(trusted, input)).role, 'member');
+      await api.recoverMember(trusted, { ...input, code: '123456' });
+      assert.equal((await api.status(trusted, input)).role, 'primary');
+      await assert.rejects(
+        sessions.requireMobileSession(user.id, 'repeat-login'),
+      );
+      if (process.env.NEMORY_TEST_JOURNAL_SCHEMA === '1') {
+        const fresh = { user: { id: user.id, deviceId: 'fresh-login' } };
+        const newProof = random();
+        await sessions.issueTokens(user, 'fresh-login', signingKey);
+        await assert.rejects(
+          api.startNew(fresh, { proof: newProof, code: '123456' }),
+        );
+        await api.startNew(fresh, { proof: newProof });
+        await api.startNew(fresh, { proof: newProof, code: '123456' });
+        assert.equal(
+          (await api.status(fresh, { proof: newProof })).role,
+          'primary',
+        );
+        await assert.rejects(sessions.requireMobileSession(user.id, 'trusted'));
+        const {
+          WebLinkAuthController,
+        } = require('../src/auth/web-link.controller');
+        const internal = new WebLinkAuthController(
+          jwt,
+          {},
+          sessions,
+          db.getRepository(UserSession),
+          {},
+        );
+        await assert.rejects(
+          internal.mobileSession(fresh, { proof: newProof }),
+        );
+        await assert.rejects(
+          internal.mobileSession(trusted, { proof: tablet, generations: true }),
+        );
+        assert.deepEqual(
+          await internal.mobileSession(fresh, {
+            proof: newProof,
+            generations: true,
+          }),
+          {
+            id: user.id,
+            journalScope: -(2147483648 + user.id),
+          },
+        );
+        await assert.rejects(
+          api.startNew(fresh, { proof: newProof, code: '123456' }),
+        );
+        assert.equal(
+          (
+            await db.query(
+              'SELECT generation FROM journal_device_control WHERE user_id=$1',
+              [user.id],
+            )
+          )[0].generation,
+          1,
+        );
+      }
       await new RecordDevicePairings1796587200000().down(db);
     } finally {
       await db.destroy();

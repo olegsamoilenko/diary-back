@@ -11,6 +11,7 @@ export interface SocketAuthPayload {
 export interface AuthenticatedSocket extends Socket {
   user?: User;
   data: {
+    captureModelContext?: boolean;
     appVersion?: string;
     appBuild?: string;
     platform?: string;

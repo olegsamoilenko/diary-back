@@ -1,6 +1,7 @@
 import { AiService } from './ai.service';
 import { buildJournalTask } from './utils/journal-response-instructions';
 import * as contextAudit from '../logs/context-audit';
+import { ASSISTANT_EXTRACT_VOICE } from './utils/capsule-content-blocks';
 import { MEMORY_FACT_FIDELITY } from './utils/memory-fact-fidelity';
 import { COMMITMENT_DURATION_RULE } from './utils/nemory-actions-prompt';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -1742,7 +1743,7 @@ describe('AiService memory capsule V2 normalization', () => {
         commitments: [],
         commitmentUpdates: [],
       },
-      'What should I do before the meeting?',
+      'I felt anxious before the meeting, so I moved it. The meeting is now on Friday because I moved it to Friday.',
     );
 
     expect(result.user).toMatchObject({
@@ -1838,6 +1839,10 @@ describe('AiService memory capsule V2 normalization', () => {
       'do not reduce an explanatory answer to a list of recommendations',
     );
     expect(extractionPrompt).toContain('retain them as hypotheses, not facts');
+    expect(extractionPrompt).toContain(ASSISTANT_EXTRACT_VOICE);
+    expect(extractionPrompt).toContain(
+      '"assistantMemory": ["Suggested checking',
+    );
     expect(extractionPrompt).toContain(
       'text is a compact summary of what Nemory actually answered',
     );
@@ -2261,6 +2266,8 @@ describe('AiService memory capsule V2 normalization', () => {
       'enum values, identifiers, keys and other machine-readable fields',
     );
     expect(prompt).toContain('The assistant/product name is exactly "Nemory"');
+    expect(prompt).toContain(ASSISTANT_EXTRACT_VOICE);
+    expect(prompt).toContain('"content":"Suggested checking');
     expect(prompt).toContain(MEMORY_FACT_FIDELITY);
     expect(result.assistantMemory[0].content).toBe(
       'Nemory \u0437\u0430\u043f\u0440\u043e\u043f\u043e\u043d\u0443\u0432\u0430\u043b\u0430 \u0434\u043e\u0434\u0430\u0442\u0438 \u0434\u0435\u0442\u0430\u043b\u0456',
@@ -2481,7 +2488,7 @@ describe('AiService memory capsule V2 normalization', () => {
       });
 
     const result = await lifecycleService.extractAssistantMemoryCapsuleV2(1, {
-      text: 'Assistant response',
+      text: 'Protect your sleep by keeping the evening free of rework. Leave that rework for another time so your sleep is protected.',
       userText: 'Do not remind me about water anymore',
       activeCommitments: [
         {

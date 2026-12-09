@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { bcryptHashToken, bcryptVerifyToken } from 'src/common/utils/bctypto';
 import { User } from 'src/users/entities/user.entity';
@@ -34,7 +35,7 @@ describe('SessionsService refresh rotation', () => {
   } as UserSession;
 
   const sessionsRepository = {
-    findOne: jest.fn(async () => session),
+    findOne: jest.fn(async (): Promise<UserSession | null> => session),
     save: jest.fn(async (value: UserSession) => value),
   };
   const usersRepository = {
@@ -54,7 +55,9 @@ describe('SessionsService refresh rotation', () => {
       ),
     },
   };
+  const testJwt = new JwtService({ secret: 'session-classification-test' });
   const jwtService = {
+    verify: testJwt.verify.bind(testJwt),
     signAsync: jest.fn(async () => 'access-token'),
   };
   const configService = {
@@ -113,6 +116,45 @@ describe('SessionsService refresh rotation', () => {
       response: { code: 'SESSION_NOT_FOUND' },
       status: 404,
     });
+    expect(jwtService.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes deletion after an offline interval from a disconnected device', async () => {
+    const claims = { id: user.id, uuid: 'owner', deviceId: session.deviceId };
+    const token = testJwt.sign(claims, { expiresIn: -60 });
+    const refresh = (proof: string) =>
+      service.refresh(
+        user.id,
+        session.deviceId,
+        'refresh-0',
+        Date.now(),
+        '',
+        undefined,
+        undefined,
+        undefined,
+        'Bearer ' + proof,
+      );
+    usersRepository.findOne.mockResolvedValueOnce(null);
+    await expect(refresh(token)).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'ACCOUNT_DELETED' },
+    });
+    sessionsRepository.findOne.mockResolvedValueOnce(null);
+    await expect(refresh(token)).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'SESSION_NOT_FOUND' },
+    });
+    for (const other of [
+      testJwt.sign({ ...claims, deviceId: 'other' }),
+      testJwt.sign({ ...claims, id: 99 }),
+      'invalid',
+    ]) {
+      usersRepository.findOne.mockResolvedValueOnce(null);
+      await expect(refresh(other)).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'SESSION_NOT_FOUND' },
+      });
+    }
     expect(jwtService.signAsync).not.toHaveBeenCalled();
   });
 

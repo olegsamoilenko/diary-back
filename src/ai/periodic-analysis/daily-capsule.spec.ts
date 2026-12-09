@@ -29,6 +29,13 @@ describe('day capsule source isolation and discussion brief', () => {
       'Nemory proposed a hypothesis.',
     );
     expect(initial.map((m) => m.content).join('\n')).not.toContain('OLD DAY');
+    expect(JSON.parse(initial[1].content).snapshot).toEqual(data.snapshot);
+    expect(JSON.parse(initial[2].content)).toEqual({
+      userFacingAnalysis: 'Nemory proposed a hypothesis.',
+    });
+    expect(initial[0].content).toContain(
+      'even when the visible analysis omits a meaningful episode',
+    );
     expect(initial[0].content).toContain('briefMemory');
   });
   it('keeps the brief separate from the period capsule and supports older output', () => {

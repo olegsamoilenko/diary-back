@@ -108,6 +108,48 @@ describe('Admin V2 registration statistics', () => {
     expect(sql).not.toContain('inputTokens');
   });
 
+  it('returns the assigned scenario even without journey logs and preserves unknown cohorts', async () => {
+    jest.spyOn(SelectQueryBuilder.prototype, 'getCount').mockResolvedValue(2);
+    jest
+      .spyOn(SelectQueryBuilder.prototype, 'getRawMany')
+      .mockResolvedValue([]);
+    jest
+      .spyOn(SelectQueryBuilder.prototype, 'getRawAndEntities')
+      .mockImplementation(async function (this: SelectQueryBuilder<User>) {
+        expect(this.getQuery()).toContain(
+          '"cohortSettings"."onboardingVariant"',
+        );
+        return {
+          entities: [
+            { id: 7, settings: { onboardingVariant: 'quick-start-no-entry' } },
+            { id: 8, settings: null },
+          ] as User[],
+          raw: [{ u_id: 7 }, { u_id: 8 }],
+        };
+      });
+    jest
+      .spyOn(source.getRepository(User), 'query')
+      .mockResolvedValue([
+        { id: 8, flow: 'onboarding', name: 'onboarding_story_2_viewed' },
+      ]);
+    const { users } = await service.getAdminNewUsers(
+      '2026-12-01',
+      '2026-12-07',
+    );
+    expect(
+      users.map((user) =>
+        'journeyProgress' in user ? user.journeyProgress : null,
+      ),
+    ).toEqual([
+      { onboardingVariant: 'quick-start-no-entry' },
+      {
+        onboardingVariant: null,
+        onboarding: { name: 'onboarding_story_2_viewed' },
+      },
+    ]);
+    expect(users[0]).not.toHaveProperty('settings');
+  });
+
   it('accepts arbitrary positive page sizes, defaults to 200 and keeps the date filter', async () => {
     const getStats = jest
       .spyOn(service, 'getUsersWithStats')

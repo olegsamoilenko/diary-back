@@ -21,8 +21,8 @@ Nemory suggestion, or tentative interpretation. A suggestion is not an accepted 
 an accepted plan is not completion. Preserve useful suggestions as suggestions, without
 claiming that the user tried them or that they worked.
 Check factual claims against the supplied original user data. An assistant response or
-previous capsule is not independent evidence; do not copy its unsupported certainty into
-memory. Attribute assistant-only interpretations to Nemory and retain their uncertainty.
+previous capsule is not independent evidence for a fact about the user. Preserve an
+assistant-only interpretation as Nemory's view with the confidence expressed in the source.
 Repetition of an interpretation in later responses/capsules is not new corroboration.
 Do not credit an AI suggestion for an action the user reported before receiving that advice.
 Preserve the distinction between feeling an impulse and acting on it, and between a first

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { scheduleServerDebugTask } from '../entry-flow-debug';
 import { createHash, randomUUID } from 'node:crypto';
 import { writeContextAudit } from '../../logs/context-audit';
@@ -9,6 +10,20 @@ type DebugRequest = {
   payload: object;
   stablePrefix?: string;
 };
+
+const mobileCapture = new AsyncLocalStorage<{
+  mode: string;
+  requestIds: Set<string>;
+  publish: (body: unknown) => void;
+}>();
+
+export function withMobileRequestCapture<T>(
+  mode: string,
+  publish: (body: unknown) => void,
+  generate: () => T,
+): T {
+  return mobileCapture.run({ mode, requestIds: new Set(), publish }, generate);
+}
 
 const cacheComparisons = new Map<
   string,
@@ -108,6 +123,10 @@ export function getAiDebugFetch(): typeof globalThis.fetch | undefined {
           typeof init?.body === 'string'
             ? (JSON.parse(init.body) as object)
             : null;
+        const capture = mobileCapture.getStore();
+        if (response.ok && body && capture?.requestIds.has(debugRequestId)) {
+          capture.publish(redactMediaDebug(body));
+        }
         writeContextAudit('provider.http.response', {
           debugRequestId,
           endpoint: `${url.origin}${url.pathname}`,
@@ -371,6 +390,8 @@ export function writeAiRequestDebug(request: DebugRequest): string | undefined {
     };
     const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${request.mode.replace(/[^a-z_]/gi, '_')}-${randomUUID().slice(0, 8)}`;
     const settings = request.payload as Record<string, unknown>;
+    const capture = mobileCapture.getStore();
+    if (capture?.mode === request.mode) capture.requestIds.add(name);
     if (typeof settings.prompt_cache_key === 'string') {
       const now = Date.now();
       const current = summarizeAiCacheRequest(request.payload);

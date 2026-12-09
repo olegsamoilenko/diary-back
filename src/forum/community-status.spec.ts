@@ -42,18 +42,28 @@ describe('combined community status and restriction notifications', () => {
       userId: number;
       deviceId: string;
     }>();
+    const journalChanged = new Subject<number | null>();
     const gateway = new CommunityGateway(
       {} as any,
       {
         deviceDisconnected,
+        accountDeleted: new Subject(),
+        journalChanged,
         journalDevicesChanged: new Subject(),
         credentialsChanged: new Subject(),
         settingsChanged: new Subject(),
       } as any,
     );
     const room = { emit: jest.fn(), disconnectSockets: jest.fn() };
-    const server = { in: jest.fn(() => room) };
+    const journalEmit = jest.fn();
+    const server = {
+      in: jest.fn(() => room),
+      to: jest.fn(() => ({ emit: journalEmit })),
+    };
     gateway.afterInit(server as any);
+    journalChanged.next(7);
+    expect(server.to).toHaveBeenCalledWith('community:user:7');
+    expect(journalEmit).toHaveBeenCalledWith('journal_changed');
     const target = { userId: 7, deviceId: 'tablet' };
     deviceDisconnected.next(target);
     expect(server.in).toHaveBeenCalledWith('device:7:tablet');
@@ -64,6 +74,39 @@ describe('combined community status and restriction notifications', () => {
     );
     expect(room.emit.mock.invocationCallOrder[0]).toBeLessThan(
       room.disconnectSockets.mock.invocationCallOrder[0],
+    );
+    gateway.onModuleDestroy();
+  });
+
+  it('tells the other devices in the deleted account before credentials close their sockets', () => {
+    const accountDeleted = new Subject<{ userId: number; deviceId: string }>();
+    const credentialsChanged = new Subject<number>();
+    const gateway = new CommunityGateway(
+      {} as any,
+      {
+        accountDeleted,
+        journalChanged: new Subject(),
+        credentialsChanged,
+        deviceDisconnected: new Subject(),
+        journalDevicesChanged: new Subject(),
+        settingsChanged: new Subject(),
+      } as any,
+    );
+    const emit = jest.fn();
+    const except = jest.fn(() => ({ emit }));
+    const disconnectSockets = jest.fn();
+    const server = {
+      to: jest.fn(() => ({ except })),
+      in: jest.fn(() => ({ disconnectSockets })),
+    };
+    gateway.afterInit(server as any);
+    accountDeleted.next({ userId: 7, deviceId: 'main' });
+    credentialsChanged.next(7);
+    expect(server.to).toHaveBeenCalledWith('community:user:7');
+    expect(except).toHaveBeenCalledWith('device:7:main');
+    expect(emit).toHaveBeenCalledWith('account_deleted', { userId: 7 });
+    expect(emit.mock.invocationCallOrder[0]).toBeLessThan(
+      disconnectSockets.mock.invocationCallOrder[0],
     );
     gateway.onModuleDestroy();
   });

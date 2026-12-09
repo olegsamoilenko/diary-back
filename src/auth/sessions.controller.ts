@@ -21,6 +21,7 @@ export class SessionsController {
       ua,
       ip,
       dto.nextRefreshToken,
+      req.headers.authorization,
     );
   }
 

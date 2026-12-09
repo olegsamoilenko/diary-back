@@ -1,3 +1,4 @@
+import { Role } from '../../users/types/role';
 import { Inject, forwardRef } from '@nestjs/common';
 import { UsersService } from 'src/users/users.service';
 import { assertCurrentUserAccess } from 'src/auth/user-access-claims';
@@ -44,6 +45,17 @@ export class WsAuthGuard implements CanActivate {
         currentUser,
         process.env.JWT_SECRET ?? '',
       );
+      if (client.data)
+        client.data.captureModelContext =
+          process.env.NODE_ENV === 'development' &&
+          client.handshake.auth?.captureModelContext === true &&
+          (currentUser.role === Role.ADMIN ||
+            (currentUser.emailVerified === true &&
+              [
+                'olegsamoilenko78@gmail.com',
+                'nemoryai.diary@gmail.com',
+                'rezervnay@gmail.com',
+              ].includes(currentUser.email ?? '')));
       client.user = payload;
       return true;
     } catch {

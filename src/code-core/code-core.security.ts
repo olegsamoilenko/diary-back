@@ -1,4 +1,10 @@
 export const POLICIES = {
+  journal_recovery: {
+    ttlSec: 10 * 60,
+    tries: 5,
+    resendCooldownSec: 60,
+    noEnumeration: false,
+  },
   register_email: {
     ttlSec: 15 * 60,
     tries: 5,
