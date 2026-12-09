@@ -7,6 +7,7 @@ describe('admin user creation statistics', () => {
   function setup(empty = false) {
     const list: any = {};
     for (const method of [
+      'leftJoin',
       'leftJoinAndSelect',
       'leftJoinAndMapOne',
       'andWhere',
@@ -138,6 +139,10 @@ describe('admin user creation statistics', () => {
     expect(list.leftJoinAndSelect).not.toHaveBeenCalledWith(
       'u.settings',
       expect.anything(),
+    );
+    expect(list.leftJoin).toHaveBeenCalledWith('u.settings', 'cohortSettings');
+    expect(list.addSelect).toHaveBeenCalledWith(
+      'cohortSettings.onboardingVariant',
     );
     expect(list.loadRelationCountAndMap).toHaveBeenCalledWith(
       'u.goalsStatsCount',
