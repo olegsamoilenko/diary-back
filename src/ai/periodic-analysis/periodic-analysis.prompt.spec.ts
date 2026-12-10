@@ -25,7 +25,23 @@ describe('compact live periodic system prompt', () => {
       const [system, profile] = await service.systemPrompt(
         1,
         { name: 'Oleh', settings: { conversationLanguage: 'uk' } },
-        { kind, timezone: 'Europe/Kiev', asOf: '2026-09-18T19:00:00Z' },
+        {
+          kind,
+          start: {
+            day: '2026-09-18',
+            week: '2026-09-14',
+            month: '2026-09-01',
+            year: '2026-01-01',
+          }[kind],
+          end: {
+            day: '2026-09-18',
+            week: '2026-09-20',
+            month: '2026-09-30',
+            year: '2026-12-31',
+          }[kind],
+          timezone: 'Europe/Kiev',
+          asOf: '2026-09-18T19:00:00Z',
+        },
       );
       expect(system.role).toBe('system');
       expect(profile).toMatchObject({
@@ -34,7 +50,8 @@ describe('compact live periodic system prompt', () => {
       });
       const prompt: string = system.content;
       const enc = get_encoding('o200k_base');
-      const shared = prompt.slice(0, prompt.indexOf('Request time:'));
+      expect(prompt).toContain('Selected journal ');
+      const shared = prompt.slice(0, prompt.indexOf('Selected journal '));
       expect(enc.encode(shared).length).toBeLessThanOrEqual(2500);
       enc.free();
       expect(prompt.split(NEMORY_COMMON_INSTRUCTIONS)).toHaveLength(2);
@@ -88,6 +105,40 @@ describe('compact live periodic system prompt', () => {
         expect(prompt).toContain('missingMonths are unknown');
     },
   );
+  it.each([
+    ['day', '2026-12-09', '2026-12-09', '2026-12-09T22:05:00Z'],
+    ['week', '2026-11-30', '2026-12-06', '2026-12-06T22:01:00Z'],
+    ['month', '2026-11-01', '2026-11-30', '2026-12-10T10:00:00Z'],
+    ['year', '2025-01-01', '2025-12-31', '2026-01-31T22:00:00Z'],
+  ])(
+    'frames the selected %s retrospectively for a late request from a previous client',
+    async (kind, start, end, asOf) => {
+      const [system] = await service.systemPrompt(
+        1,
+        { settings: { conversationLanguage: 'uk' } },
+        { kind, start, end, timezone: 'Europe/Kiev', asOf },
+      );
+      expect(system.content).toContain(
+        `Selected journal ${kind}: ${start === end ? start : start + ' through ' + end} (Europe/Kiev). This period has ended.`,
+      );
+      expect(system.content).not.toContain('Request time:');
+    },
+  );
+  it('keeps a same-day review open until local midnight', async () => {
+    const [system] = await service.systemPrompt(
+      1,
+      { settings: { conversationLanguage: 'uk' } },
+      {
+        kind: 'day',
+        start: '2026-12-09',
+        end: '2026-12-09',
+        timezone: 'Europe/Kiev',
+        asOf: '2026-12-09T21:59:59Z',
+      },
+    );
+    expect(system.content).toContain('through 2026-12-09 23:59 local time');
+    expect(system.content).not.toContain('This period has ended');
+  });
   it('keeps configured, missing and explicitly changeable language contracts', () => {
     expect(ai.buildLanguageBlock('en', { compact: true })).toContain(
       'Configured response language: English',

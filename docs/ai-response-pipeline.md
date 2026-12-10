@@ -1,5 +1,9 @@
 ## Provider models and release order (5 December 2026)
 
+## Journal dates in periodic reports
+
+Periodic reports use the selected journal dates (`start` and `end`) in the journal timezone. The backend compares the local snapshot cutoff (`asOf`) with those dates. A request after the period ends produces a retrospective of that period. A snapshot taken within the period covers only the events observed so far. The report's storage timestamp has no bearing on this choice.
+
 ## Authorship in retrieved journal history
 
 For an entry, check-in or their follow-up, the mobile client projects the frozen selection into provider messages. A source digest and each dated follow-up question have the user role. The capsule extracted from that reply immediately follows with the assistant role and an explicit extracted-memory label. This preserves the distinction between a user observation and a hypothesis previously offered by Nemory. Facts, commitments and day briefs remain context data. The selection and its timestamps are reused from storage. If the structured data does not reproduce the frozen text, the saved text takes precedence.

@@ -68,6 +68,7 @@ import {
 import {
   analysisSourceHash,
   analysisLocalTime,
+  periodicReportTimeReference,
   localizeAnalysisInstants,
   HistoryCapsule,
   parseAnalysisResult,
@@ -423,6 +424,7 @@ export class PeriodicAnalysisService {
     dto: PeriodicAnalysisDto,
     visibleTokens = responseVisibleTokens(null, dto.kind),
   ) {
+    const asOfLocal = analysisLocalTime(dto.asOf, dto.timezone);
     return buildResponseSystemMessages({
       mode: 'entry',
       uiLocale: user.settings.lang,
@@ -442,7 +444,7 @@ export class PeriodicAnalysisService {
       userName: user.name,
       timeContext: {
         timeZone: dto.timezone,
-        nowLocalText: analysisLocalTime(dto.asOf, dto.timezone),
+        nowLocalText: asOfLocal,
         locale: user.settings.conversationLanguage,
       },
       aboutMe: '',
@@ -460,7 +462,10 @@ export class PeriodicAnalysisService {
       dialogResponseDiscipline: '',
       isFirstEntry: false,
       generateShortReflection: false,
-      task: buildPeriodicAnalysisTask(dto.kind, visibleTokens),
+      task: {
+        ...buildPeriodicAnalysisTask(dto.kind, visibleTokens),
+        timeReference: periodicReportTimeReference(dto, asOfLocal),
+      },
     });
   }
 

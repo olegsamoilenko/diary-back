@@ -26,7 +26,12 @@ type BuildResponseSystemPromptParams = {
   reminderRecurrence?: boolean;
   /** Actual app UI language, independent of the preferred response language. */
   uiLocale?: string | null;
-  task?: { instructions: string; output: string; compact?: boolean };
+  task?: {
+    instructions: string;
+    output: string;
+    compact?: boolean;
+    timeReference?: string;
+  };
   sharedBlocks?: { developerMarker?: boolean; appCapabilities?: boolean };
   userName?: string | null;
   timeContext: TimeContext;
@@ -154,9 +159,10 @@ export function buildResponseSystemPromptParts(
     contextInstructions: params.metricsBlock,
     dynamicSuffix: joinPromptBlocks([
       // Journal adapters already attach request time to their user message.
-      // Periods need asOf here; conversation messages carry their original time.
+      // Period summaries supply their selected journal dates here.
       params.task && !isDialogMode(params.mode)
-        ? `Request time: ${params.timeContext.nowLocalText}.`
+        ? (params.task.timeReference ??
+          `Request time: ${params.timeContext.nowLocalText}.`)
         : '',
       params.task
         ? params.task.instructions

@@ -18,6 +18,7 @@ import {
   buildPeriodicAnalysisTask,
   buildPeriodicAnalysisDialogTask,
 } from '../periodic-analysis/periodic-analysis.prompt';
+import { periodicReportTimeReference } from '../periodic-analysis/periodic-analysis.context';
 import {
   imageGenerationInstructions,
   stripImageGenerationInstructions,
@@ -89,6 +90,27 @@ const base = {
     }),
 };
 
+function periodicBudgetTask(kind: 'day' | 'week' | 'month' | 'year') {
+  const bounds = {
+    day: ['2026-11-06', '2026-11-06'],
+    week: ['2026-11-02', '2026-11-08'],
+    month: ['2026-11-01', '2026-11-30'],
+    year: ['2026-01-01', '2026-12-31'],
+  }[kind];
+  return {
+    ...buildPeriodicAnalysisTask(kind, 4500),
+    timeReference: periodicReportTimeReference(
+      {
+        kind,
+        start: bounds[0],
+        end: bounds[1],
+        timezone: base.timeContext.timeZone,
+      },
+      base.timeContext.nowLocalText,
+    ),
+  };
+}
+
 describe('reviewed prompt compaction', () => {
   it.each(
     ['uk', 'en', 'pl', 'de'].flatMap((uiLocale) =>
@@ -125,7 +147,7 @@ describe('reviewed prompt compaction', () => {
           isFirstEntry: true,
           visibleResponseTokens: 1300,
           ...(periodic
-            ? { task: buildPeriodicAnalysisTask(period, 4500) }
+            ? { task: periodicBudgetTask(period) }
             : mode === 'conversation'
               ? { task: buildConversationTask(1200, plannerChangesSupported) }
               : {}),
@@ -306,7 +328,7 @@ describe('reviewed prompt compaction', () => {
         task:
           kind === 'conversation'
             ? buildConversationTask(1200)
-            : buildPeriodicAnalysisTask(kind, 4500),
+            : periodicBudgetTask(kind),
       };
       const messages: OpenAiMessage[] = [
         { role: 'system', content: buildResponseSystemPrompt(p) },

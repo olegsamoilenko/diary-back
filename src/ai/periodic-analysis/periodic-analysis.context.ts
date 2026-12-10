@@ -47,6 +47,21 @@ export function analysisLocalTime(asOf: string, timezone: string) {
   return `${value('year')}-${value('month')}-${value('day')} ${value('hour')}:${value('minute')}`;
 }
 
+export function periodicReportTimeReference(
+  period: Pick<PeriodicAnalysisDto, 'kind' | 'start' | 'end' | 'timezone'>,
+  asOfLocal: string,
+): string {
+  const { kind, start, end, timezone } = period;
+  const asOfDay = asOfLocal.slice(0, 10);
+  const range = start === end ? start : `${start} through ${end}`;
+  const target = `Selected journal ${kind}: ${range} (${timezone}).`;
+  if (asOfDay > end)
+    return `${target} This period has ended. Review its recorded events retrospectively. Anchor the report to these journal dates; “today” in a day review means the selected day. The later asOf does not extend the period.`;
+  if (asOfDay < start)
+    return `${target} The snapshot predates this period. No events in it have been observed yet.`;
+  return `${target} Review what has happened through ${asOfLocal} local time. Later outcomes are unknown. Ground the reflection in recorded events; do not infer the person's activities from the clock alone.`;
+}
+
 export function validateAnalysisPeriod(
   dto: PeriodicAnalysisDto,
   now = Date.now(),
