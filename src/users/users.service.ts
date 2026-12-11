@@ -75,6 +75,7 @@ import dayjs from 'dayjs';
 import { ForumTopicReadStatesService } from '../forum/services/forum-topic-read-states.service';
 import { SubscriptionsService } from 'src/subscriptions/subscriptions.service';
 import { UserPlanState } from 'src/subscriptions/entities/user-plan-state.entity';
+import { MomentCreationStat } from '../diary-statistics/entities/moment-creation-stat.entity';
 import { PlannerCreationStat } from '../planner-statistics/entities/planner-creation-stat.entity';
 import { GoalsStat } from '../goals-statistics/entities/goals-stat.entity';
 import { CreditWalletService } from '../credits/credit-wallet.service';
@@ -116,6 +117,7 @@ export type VerifyDeleteCodeResult =
 type UserWithStats = User & {
   dialogsStatsCount: number;
   entriesStatsCount: number;
+  momentsStatsCount: number;
   checkinsStatsCount: number;
   checkinDialogsStatsCount: number;
   plan: Plan | null;
@@ -826,6 +828,12 @@ export class UsersService {
       .addSelect((sq) => {
         return sq
           .select('COUNT(1)', 'cnt')
+          .from(MomentCreationStat, 'ms')
+          .where('ms.userId = u.id');
+      }, 'moments_stats_count')
+      .addSelect((sq) => {
+        return sq
+          .select('COUNT(1)', 'cnt')
           .from(CheckinsStat, 'cs')
           .where('cs.userId = u.id');
       }, 'checkins_stats_count')
@@ -917,6 +925,7 @@ export class UsersService {
       {
         d: number;
         e: number;
+        moments: number;
         c: number;
         cd: number;
         entriesAnalysis?: {
@@ -936,6 +945,7 @@ export class UsersService {
       u_id: number | string;
       dialogs_stats_count?: number | string | null;
       entries_stats_count?: number | string | null;
+      moments_stats_count?: number | string | null;
       checkins_stats_count?: number | string | null;
       checkin_dialogs_stats_count?: number | string | null;
       entries_analysis?: {
@@ -955,6 +965,7 @@ export class UsersService {
       countsByUserId.set(id, {
         d: Number(r['dialogs_stats_count'] ?? 0),
         e: Number(r['entries_stats_count'] ?? 0),
+        moments: Number(r['moments_stats_count'] ?? 0),
         c: Number(r['checkins_stats_count'] ?? 0),
         cd: Number(r['checkin_dialogs_stats_count'] ?? 0),
         entriesAnalysis: r.entries_analysis,
@@ -964,7 +975,7 @@ export class UsersService {
 
     const users = entities.map(
       (u: UserWithSubscriptionState & { plans?: Plan[] }) => {
-        const c = countsByUserId.get(u.id) ?? { d: 0, e: 0, c: 0, cd: 0 };
+        const c = countsByUserId.get(u.id) ?? { d: 0, e: 0, moments: 0, c: 0, cd: 0 };
 
         const subscriptionState = u.subscriptionState ?? null;
         const activePlan = subscriptionState
@@ -975,6 +986,7 @@ export class UsersService {
           ...u,
           dialogsStatsCount: c.d,
           entriesStatsCount: c.e,
+          momentsStatsCount: c.moments,
           checkinsStatsCount: c.c,
           checkinDialogsStatsCount: c.cd,
           ...(params.compact
@@ -1180,6 +1192,7 @@ export class UsersService {
       CheckinDialogsStat,
       GoalsStat,
       PlannerCreationStat,
+      MomentCreationStat,
     ]
       .map((entity, index) => {
         const alias = `e${index}`;

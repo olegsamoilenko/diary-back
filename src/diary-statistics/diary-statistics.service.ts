@@ -1,6 +1,8 @@
 import { createDiaryStat } from './diary-stat-ai-input';
 import type { CreateDiaryStatDto } from './dto/create-diary-stat.dto';
-import { Injectable } from '@nestjs/common';
+import type { CreateMomentStatDto } from './dto/create-moment-stat.dto';
+import { MomentCreationStat } from './entities/moment-creation-stat.entity';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { TotalEntriesStat } from './entities/total-entries-stat.entity';
@@ -44,6 +46,21 @@ export class DiaryStatisticsService {
     private readonly userStatisticsService: UserStatisticsService,
     private readonly pushNotificationsService: PushNotificationsService,
   ) {}
+
+  async addMomentStat(userId: number, data: CreateMomentStatDto) {
+    // A queued event must still belong to the account authenticated at delivery.
+    if (data.ownerId !== userId) throw new ForbiddenException();
+    const createdAt = new Date(data.createdAt);
+    const result = await this.dataSource.createQueryBuilder()
+      .insert().into(MomentCreationStat)
+      .values({ userId, momentId: data.momentId, createdAt })
+      .orIgnore().returning('id').execute();
+    if (result.raw.length) {
+      void this.pushNotificationsService.markDiaryActivityCreated({ userId, activityCreatedAt: createdAt })
+        .catch(() => {});
+    }
+    return { recorded: true };
+  }
 
   async addEntryStat(userId: number, data: CreateDiaryStatDto = {}) {
     const user = await this.usersService.findById(userId);

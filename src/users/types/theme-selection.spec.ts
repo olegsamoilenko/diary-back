@@ -1,6 +1,10 @@
 import { validateThemeSelection } from './theme-selection';
 import { describe, it, expect } from '@jest/globals';
 describe('account theme selection', () => {
+  it.each(['japaneseGarden', 'autumnPark'])('accepts %s in system mode', (family) => {
+    const selection = { family, mode: 'system' };
+    expect(validateThemeSelection(selection)).toEqual(selection);
+  });
   it('accepts presets and strips device file paths', () => {
     expect(
       validateThemeSelection({

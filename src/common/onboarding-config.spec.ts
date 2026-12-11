@@ -4,6 +4,15 @@ import { AppController } from '../app.controller';
 import { AppService } from '../app.service';
 
 describe('public onboarding config', () => {
+  it.each([
+    [' autumnPark ', 'autumnPark'],
+    ['neutral', 'neutral'],
+    ['unknown', 'japaneseGarden'],
+    ['', 'japaneseGarden'],
+  ])('resolves starter theme %s', (value, expected) => {
+    expect(buildOnboardingConfig({ ONBOARDING_STARTER_THEME: value }).starterTheme)
+      .toBe(expected);
+  });
   it.each(['pastel-refined', 'quick-start'])(
     'serves %s under the compatible schema',
     (variant) => {
@@ -14,6 +23,7 @@ describe('public onboarding config', () => {
         variant,
         campaign: 'welcome-v1',
         showFirstEntry: true,
+        starterTheme: 'japaneseGarden',
       });
       expect(
         buildOnboardingConfig({
@@ -29,6 +39,7 @@ describe('public onboarding config', () => {
       variant: 'pastel-refined',
       campaign: 'welcome-v1',
       showFirstEntry: true,
+      starterTheme: 'japaneseGarden',
     });
     expect(
       buildOnboardingConfig({
@@ -56,6 +67,7 @@ describe('public onboarding config', () => {
       variant: 'pastel-refined',
       campaign: 'book-20261008',
       showFirstEntry: true,
+      starterTheme: 'japaneseGarden',
     });
   });
   it('serves current environment without changing the old tooltip contract', () => {

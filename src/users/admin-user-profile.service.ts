@@ -43,6 +43,7 @@ const datasets = [
   ['user_read_notifications', 'Прочитані сповіщення'],
   ['user_skipped_versions', 'Пропущені версії'],
   ['entries_stats', 'Статистика записів'],
+  ['moment_creation_stats', 'Статистика моментів'],
   ['dialogs_stats', 'Статистика діалогів'],
   ['checkins_stats', 'Статистика чекінів'],
   ['checkin_dialogs_stats', 'Статистика діалогів чекінів'],

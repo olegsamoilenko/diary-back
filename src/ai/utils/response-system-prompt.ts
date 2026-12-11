@@ -150,8 +150,13 @@ export function buildResponseSystemPromptParts(
   params: BuildResponseSystemPromptParams,
   plannerExecution = plannerExecutionBlock(params),
 ): ResponseSystemPromptParts {
+  const name = params.userName?.trim();
+  const profile = [
+    name && `Name:${name}.`,
+    params.aboutMe?.trim() && `ABOUT THE USER\n${params.aboutMe}`,
+  ].filter(Boolean).join('\n');
   return {
-    profileContext: `[USER_PROFILE]\nName:${params.userName?.trim() || '[unknown]'}.${params.aboutMe ? '\nABOUT THE USER\n' + params.aboutMe : ''}`,
+    profileContext: profile ? `[USER_PROFILE]\n${profile}` : '',
     stablePrefix: joinPromptBlocks([
       NEMORY_COMMON_INSTRUCTIONS,
       buildResponseServiceBlock(params),
@@ -215,7 +220,7 @@ export function buildResponseSystemMessages(
         parts.dynamicSuffix,
       ]),
     },
-    { role: 'user', content: parts.profileContext },
+    ...(parts.profileContext ? [{ role: 'user' as const, content: parts.profileContext }] : []),
   ];
 }
 

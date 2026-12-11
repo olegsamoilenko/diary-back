@@ -8,6 +8,7 @@ import { TotalCheckinDialogsStat } from './entities/total-checkin-dialogs-stat.e
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DiaryStatisticsCronService } from './diary-statistics.cron.service';
 import { DialogsStat } from './entities/dialogs-stat.entity';
+import { MomentCreationStat } from './entities/moment-creation-stat.entity';
 import { EntriesStat } from './entities/entries-stat.entity';
 import { CheckinsStat } from './entities/checkins-stat.entity';
 import { CheckinDialogsStat } from './entities/checkin-dialogs-stat.entity';
@@ -22,7 +23,7 @@ import { PushNotificationsModule } from '../push-notifications/push-notification
     TypeOrmModule.forFeature([TotalCheckinsStat]),
     TypeOrmModule.forFeature([TotalCheckinDialogsStat]),
     TypeOrmModule.forFeature([DialogsStat]),
-    TypeOrmModule.forFeature([EntriesStat]),
+    TypeOrmModule.forFeature([EntriesStat, MomentCreationStat]),
     TypeOrmModule.forFeature([CheckinsStat]),
     TypeOrmModule.forFeature([CheckinDialogsStat]),
     UsersModule,

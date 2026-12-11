@@ -168,6 +168,9 @@ export class JournalDevicesController {
       });
       if (old?.devicePubKey && old.devicePubKey !== current.devicePubKey)
         throw new ForbiddenException();
+      // A status request sent by the pre-recovery login can arrive after
+      // recovery commits. Only a newer session may take over this installation.
+      if (old && current.id < old.id) return false;
       if (old) await sessions.delete({ userId: id, id: old.id });
       await sessions.update(
         { userId: id, id: current.id },

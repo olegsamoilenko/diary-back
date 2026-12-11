@@ -339,6 +339,45 @@ test(
           1,
         );
       }
+      // A fresh installation is signed in before the code is entered. The
+      // device-change event may reach that login before the HTTP response.
+      const login = { user: { id: user.id, deviceId: 'before-recovery' } };
+      const newProof = random();
+      const newKey = randomBytes(32).toString('base64');
+      const verifier = random();
+      const [primaryDevice] = await db.query(
+        'SELECT primary_device FROM journal_device_control WHERE user_id=$1',
+        [user.id],
+      );
+      await sessions.issueTokens(user, login.user.deviceId, newKey);
+      await db.query(
+        'UPDATE journal_device_control SET recovery_hash=$1, recovery_box=$2, recovery_used_by=NULL WHERE user_id=$3',
+        [proofHash(verifier), box, user.id],
+      );
+      const restored = await api.recover(login, { set() {} }, {
+        verifier, proof: newProof, signingKey: newKey,
+      });
+      for (const resumeInstallation of [false, true]) {
+        const stale = await api.status(login, { proof: newProof, resumeInstallation });
+        assert.equal(stale.role, 'unlinked');
+      }
+      await sessions.requireMobileSession(user.id, restored.deviceId);
+      await assert.rejects(
+        sessions.requireMobileSession(user.id, primaryDevice.primary_device),
+      );
+      const restoredStatus = await api.status(
+        { user: { id: user.id, deviceId: restored.deviceId } },
+        { proof: newProof, resumeInstallation: true },
+      );
+      assert.equal(restoredStatus.role, 'primary');
+      assert.equal(restoredStatus.recoveryReady, false);
+      const newer = { user: { id: user.id, deviceId: 'after-recovery' } };
+      await sessions.issueTokens(user, newer.user.deviceId, newKey);
+      const resumed = await api.status(newer, {
+        proof: newProof, resumeInstallation: true,
+      });
+      assert.equal(resumed.role, 'primary');
+      await assert.rejects(sessions.requireMobileSession(user.id, restored.deviceId));
       await new RecordDevicePairings1796587200000().down(db);
     } finally {
       await db.destroy();

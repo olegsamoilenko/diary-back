@@ -2,6 +2,15 @@ import { describe, expect, it } from '@jest/globals';
 import { parseFeedDisplay } from './feed-display';
 
 describe('feed display settings', () => {
+  it('accepts distinct calendar day boundaries, including across midnight', () => {
+    const parse = (dayPeriod: unknown, section = 'calendarCards') =>
+      parseFeedDisplay({ section, changes: { dayPeriod } });
+    for (const value of ['07:00-19:00', '20:15-06:30'])
+      expect(parse(value).changes).toEqual({ dayPeriod: value });
+    for (const value of ['07:00-07:00', '24:00-19:00', '07:60-19:00', false])
+      expect(() => parse(value)).toThrow();
+    expect(() => parse('07:00-19:00', 'todayCards')).toThrow();
+  });
   it('accepts custom and fixed check-in buttons but rejects duplicates and scheduled slots', () => {
     const parse = (checkinMenuOrder: string[]) =>
       parseFeedDisplay({

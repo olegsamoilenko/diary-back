@@ -57,7 +57,7 @@ const diaryActions = [
   ['checkin_dialogs_stats', 'user_id', 'checkinDialogs'],
 ] as const;
 
-type DiaryAction = (typeof diaryActions)[number][2];
+type DiaryAction = (typeof diaryActions)[number][2] | 'moments';
 export type ReturningUserActionCounts = Partial<
   Record<DiaryAction | PlannerType, number>
 >;
@@ -124,6 +124,10 @@ export function activityEventsCte() {
   const plannerTypes = PLANNER_TYPES.map((type) => `'${type}'`).join(', ');
   return `action_events AS (
       ${diarySelect}
+      UNION ALL
+      SELECT s.user_id AS id, 'moments' AS type, s.created_at AS occurred_at, NULL::boolean
+      FROM moment_creation_stats s JOIN visitors v ON v.id = s.user_id
+      WHERE s.created_at >= ${dayStart} AND s.created_at < ${dayEnd}
       UNION ALL
       SELECT s.user_id AS id, s.type, s.created_at AS occurred_at, NULL::boolean
       FROM planner_creation_stats s JOIN visitors v ON v.id = s.user_id

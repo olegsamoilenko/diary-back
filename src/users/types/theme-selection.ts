@@ -2,6 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 
 export const themeFamilies = [
   'neutral',
+  'japaneseGarden',
+  'autumnPark',
   'trail',
   'orbit',
   'coast',

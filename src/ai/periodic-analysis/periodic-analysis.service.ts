@@ -379,7 +379,7 @@ export class PeriodicAnalysisService {
         ...evidence,
         content: JSON.stringify({
           ...(JSON.parse(evidence.content) as Record<string, unknown>),
-          profile: profileMessage.content,
+          ...(profileMessage ? { profile: profileMessage.content } : {}),
         }),
       },
     ];
@@ -1538,12 +1538,12 @@ export class PeriodicAnalysisService {
     );
     const messages: OpenAiMessage[] = [
       ...savedPrompt,
-      {
-        role: 'user',
+      ...(activeScheduledReminders.length ? [{
+        role: 'user' as const,
         content:
           '[CURRENT ACTIVE LOCAL REMINDERS — data]\n' +
           JSON.stringify(activeScheduledReminders),
-      },
+      }] : []),
       ...(plannerCreationSupported === true
         ? [
             {

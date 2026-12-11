@@ -7,6 +7,7 @@ import {
 } from '../auth/decorators/active-user.decorator';
 import type { Granularity } from '../user-statistics/types';
 
+import { CreateMomentStatDto } from './dto/create-moment-stat.dto';
 import { CreateDiaryStatDto } from './dto/create-diary-stat.dto';
 
 @Controller('diary-statistics')
@@ -22,6 +23,12 @@ export class DiaryStatisticsController {
     @Body() body: CreateDiaryStatDto,
   ) {
     return await this.diaryStatisticsService.addEntryStat(user.id, body);
+  }
+
+  @UseGuards(AuthGuard('jwt'))
+  @Post('add-moment-stat')
+  addMomentStat(@ActiveUserData() user: ActiveUserDataT, @Body() body: CreateMomentStatDto) {
+    return this.diaryStatisticsService.addMomentStat(user.id, body);
   }
 
   @UseGuards(AuthGuard('jwt'))

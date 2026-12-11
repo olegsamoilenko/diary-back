@@ -49,7 +49,8 @@ describe('Admin V2 registration statistics', () => {
       { date: '2026-10-26', total: 0, withAction: 0, withoutAction: 0 },
     ]);
     expect(sql).not.toMatch(/JOIN|LIMIT|OFFSET/);
-    expect(sql.match(/EXISTS/g)).toHaveLength(6);
+    expect(sql.match(/EXISTS/g)).toHaveLength(7);
+    expect(sql).toContain('FROM "moment_creation_stats" "e6"');
     expect(sql).toContain('"e0"."user_id" = "u"."id"');
     expect(sql).toContain('"e4"."userId" = "u"."id"');
     expect(sql).toContain('"e5"."created_at" IS NOT NULL');
@@ -73,6 +74,7 @@ describe('Admin V2 registration statistics', () => {
             {
               u_id: 7,
               entries_stats_count: '15',
+              moments_stats_count: '4',
               checkins_stats_count: '6',
               entries_analysis: {
                 withAnalysis: 5,
@@ -95,6 +97,7 @@ describe('Admin V2 registration statistics', () => {
     const result = await service.getUsersWithStats({ compact: true });
     expect(result.users[0]).toMatchObject({
       entriesStatsCount: 15,
+      momentsStatsCount: 4,
       checkinsStatsCount: 6,
       entriesAnalysis: { withAnalysis: 5, withoutAnalysis: 5, unknown: 5 },
       checkinsAnalysis: { withAnalysis: 1, withoutAnalysis: 2, unknown: 3 },
@@ -243,6 +246,7 @@ describe('Admin V2 registration statistics', () => {
       dialogsStatsCount: 0,
       checkinsStatsCount: 0,
       checkinDialogsStatsCount: 0,
+      momentsStatsCount: 0,
       plannerCreatedCounts: {},
     };
     jest.spyOn(detailsService, 'getUsersWithStats').mockResolvedValue({

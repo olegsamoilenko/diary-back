@@ -69,6 +69,13 @@ type Section =
   | 'plannerArchive'
   | 'navigationTabs';
 function valid(section: Section, key: string, value: unknown) {
+  if (section === 'calendarCards' && key === 'dayPeriod') {
+    return (
+      typeof value === 'string' &&
+      /^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) &&
+      value.slice(0, 5) !== value.slice(6)
+    );
+  }
   if (section === 'navigationTabs') {
     if (key === 'checkinMenuOrder')
       return (

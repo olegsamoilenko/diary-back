@@ -99,8 +99,10 @@ describe('diagnostic event policy', () => {
       'settings_theme',
       'settings_font',
       'settings_time_format',
+      'settings_sync',
       'settings_help',
       'settings_support',
+      'finish',
     ]) {
       expect(shouldSendEvent(`app_tour_${step}_viewed`, 'info')).toBe(true);
     }

@@ -72,6 +72,8 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
       SELECT id, at, has_ai_analysis FROM diary_events WHERE type = 'checkin'
     ), checkin_dialogs_stats(user_id, "createdAt") AS (
       SELECT id, at FROM diary_events WHERE type = 'checkin_dialog'
+    ), moment_creation_stats(user_id, created_at) AS (
+      SELECT 1, ($1::date::timestamp AT TIME ZONE $3) + interval '51 minutes'
     ), planner_creation_stats(user_id, type, created_at) AS (
       SELECT 1, 'task', ($1::date::timestamp AT TIME ZONE $3) + interval '50 minutes'
     ),`;
@@ -149,7 +151,7 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
       expect(mixed.map((d) => [d.visitTimes.length, d.actions.length])).toEqual(
         [
           [0, 1],
-          [3, 9],
+          [3, 10],
         ],
       );
     });
@@ -250,13 +252,14 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
       );
       expect(byEvents.users.map(({ id }) => id)).toEqual([1, 3, 2]);
       const [user] = byEvents.users;
-      expect(user.eventCount).toBe(9);
+      expect(user.eventCount).toBe(10);
       expect(user.counts).toEqual({
         entries: 3,
         dialogs: 1,
         checkins: 3,
         checkinDialogs: 1,
         task: 1,
+        moments: 1,
       });
       expect(user.dayAnalysis).toEqual({
         entries: { withAnalysis: 1, withoutAnalysis: 1, unknown: 1 },
@@ -272,7 +275,7 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
       ).toEqual([
         ['entries'],
         ['dialogs', 'checkins'],
-        ['entries', 'checkins', 'checkins', 'checkinDialogs', 'task'],
+        ['entries', 'checkins', 'checkins', 'checkinDialogs', 'task', 'moments'],
       ]);
       expect(user.visits).toMatchObject([
         { actions: [{ type: 'entries', hasAiAnalysis: false }] },
@@ -289,6 +292,7 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
             { type: 'checkins', hasAiAnalysis: false },
             { type: 'checkinDialogs' },
             { type: 'task' },
+            { type: 'moments', hasAiAnalysis: null },
           ],
         },
       ]);

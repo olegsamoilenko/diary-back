@@ -1,5 +1,11 @@
 # Onboarding variants and first-exposure attribution
 
+The public config also exposes `starterTheme` from `ONBOARDING_STARTER_THEME`.
+Use an exact family ID from `.env.onboarding.example` and restart the API after changing the environment.
+The current default and fallback is `japaneseGarden`. The client uses it for missing, offline or unsupported values.
+A new assignment keeps its initial family across launches. Explicit account and custom themes take priority.
+Deploy API support for new theme IDs before releasing the client that saves them.
+
 `GET /onboarding/config` keeps schemaVersion 1. Set `ONBOARDING_WELCOME_VARIANT` to one of:
 
 | Value | Current client |

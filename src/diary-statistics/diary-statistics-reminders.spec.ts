@@ -14,10 +14,15 @@ describe('DiaryStatisticsService check-in activity', () => {
   const notifications = {
     markDiaryActivityCreated: jest.fn<() => Promise<void>>(),
   };
+  const insert = {
+    insert: jest.fn().mockReturnThis(), into: jest.fn().mockReturnThis(),
+    values: jest.fn().mockReturnThis(), orIgnore: jest.fn().mockReturnThis(),
+    returning: jest.fn().mockReturnThis(), execute: jest.fn<() => Promise<{ raw: unknown[] }>>(),
+  };
   let service: DiaryStatisticsService;
 
   beforeEach(() => {
-    jest.resetAllMocks();
+    jest.clearAllMocks();
     (createDiaryStat as any).mockResolvedValue({ stat, created: true });
     notifications.markDiaryActivityCreated.mockResolvedValue(undefined);
     service = new DiaryStatisticsService(
@@ -32,10 +37,23 @@ describe('DiaryStatisticsService check-in activity', () => {
       {
         findById: jest.fn<() => Promise<typeof user>>().mockResolvedValue(user),
       } as any,
-      {} as any,
+      { createQueryBuilder: () => insert } as any,
       userStatistics as any,
       notifications as any,
     );
+  });
+
+  it('records the original moment timestamp and treats a repeated delivery as success', async () => {
+    const data = { ownerId: user.id, momentId: '3b11bf46-89e2-4faf-b472-eaed290fec60', createdAt: stat.createdAt.toISOString() };
+    insert.execute.mockResolvedValueOnce({ raw: [{ id: 1 }] }).mockResolvedValueOnce({ raw: [] });
+    await expect(service.addMomentStat(user.id, data)).resolves.toEqual({ recorded: true });
+    await expect(service.addMomentStat(user.id, data)).resolves.toEqual({ recorded: true });
+    expect(insert.values).toHaveBeenCalledWith({ userId: user.id, momentId: data.momentId, createdAt: stat.createdAt });
+    expect(insert.orIgnore).toHaveBeenCalledTimes(2);
+    expect(notifications.markDiaryActivityCreated).toHaveBeenCalledTimes(1);
+    expect(createDiaryStat).not.toHaveBeenCalled();
+    await expect(service.addMomentStat(user.id + 1, data)).rejects.toThrow();
+    expect(insert.execute).toHaveBeenCalledTimes(2);
   });
 
   it.each(['daily', 'photo', 'morning'])(

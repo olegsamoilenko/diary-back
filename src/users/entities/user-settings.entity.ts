@@ -59,7 +59,7 @@ export class UserSettings {
   todayCards?: Record<string, boolean> | null;
 
   @Column({ type: 'jsonb', nullable: true })
-  calendarCards?: Record<string, boolean> | null;
+  calendarCards?: Record<string, boolean | string> | null;
 
   @Column({ type: 'jsonb', nullable: true })
   entriesCards?: Record<string, boolean> | null;
