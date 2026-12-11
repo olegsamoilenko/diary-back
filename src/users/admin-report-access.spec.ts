@@ -109,6 +109,7 @@ const routes = controllers.flatMap((controller) =>
 const clientNames = [
   'createMessage',
   'addEntryStat',
+  'addMomentStat',
   'addDialogStat',
   'addCheckinStat',
   'addCheckinDialogStat',
@@ -150,6 +151,12 @@ describe('NA-01/02/09 admin reports access', () => {
       return http.get(route.path).query({ period: FinancePeriod.ALL });
     if (route.method === RequestMethod.DELETE)
       return http.delete(route.path).send(payload);
+    if (route.name === 'addMomentStat')
+      return http.post(route.path).send({
+        momentId: '182dd677-33ea-4080-8658-b47829a574a0',
+        createdAt: '2026-10-29T09:00:00.000Z',
+        ownerId: 41,
+      });
     return http.post(route.path).send(payload);
   };
   const expectNoServiceCalls = () => {
@@ -197,15 +204,15 @@ describe('NA-01/02/09 admin reports access', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
-    findAdmin.mockResolvedValue({
+    findAdmin.mockReset().mockResolvedValue({
       id: 7,
       active: true,
       role: AdminRole.ADMIN,
     } as never);
   });
-  it('covers the complete set of 30 report/admin routes and 5 client routes', () => {
+  it('covers the complete set of 30 report/admin routes and 6 client routes', () => {
     expect(adminRoutes).toHaveLength(30);
-    expect(routes).toHaveLength(35);
+    expect(routes).toHaveLength(36);
   });
   describe.each(adminRoutes)('$path', (route) => {
     it('rejects anonymous access before service reads/writes', async () => {
