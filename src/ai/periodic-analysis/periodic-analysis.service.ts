@@ -1538,12 +1538,16 @@ export class PeriodicAnalysisService {
     );
     const messages: OpenAiMessage[] = [
       ...savedPrompt,
-      ...(activeScheduledReminders.length ? [{
-        role: 'user' as const,
-        content:
-          '[CURRENT ACTIVE LOCAL REMINDERS — data]\n' +
-          JSON.stringify(activeScheduledReminders),
-      }] : []),
+      ...(activeScheduledReminders.length
+        ? [
+            {
+              role: 'user' as const,
+              content:
+                '[CURRENT ACTIVE LOCAL REMINDERS — data]\n' +
+                JSON.stringify(activeScheduledReminders),
+            },
+          ]
+        : []),
       ...(plannerCreationSupported === true
         ? [
             {

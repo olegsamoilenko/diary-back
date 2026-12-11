@@ -5,7 +5,10 @@ import { DEFAULT_AI_PREFERENCES } from '../ai-preferences.defaults';
 import { CONVERSATION_TASK } from '../conversation/conversation.context';
 import { buildPeriodicAnalysisTask } from '../periodic-analysis/periodic-analysis.prompt';
 import { NEMORY_COMMON_INSTRUCTIONS } from './journal-response-instructions';
-import { buildResponseSystemMessages, buildResponseSystemPromptParts } from './response-system-prompt';
+import {
+  buildResponseSystemMessages,
+  buildResponseSystemPromptParts,
+} from './response-system-prompt';
 
 describe('one common response block including service data and styles', () => {
   const enc = get_encoding('o200k_base');
@@ -101,10 +104,21 @@ describe('one common response block including service data and styles', () => {
   );
 
   it('omits an empty profile and keeps supplied profile data without an unknown name', () => {
-    const params = { ...base, mode: 'entry' as const, userName: ' ', aboutMe: '\n', stylesBlock: '', languageBlock: '' };
-    expect(buildResponseSystemMessages(params).map(message => message.role)).toEqual(['system']);
-    expect(buildResponseSystemPromptParts({ ...params, aboutMe: 'Text' }).profileContext)
-      .toBe('[USER_PROFILE]\nABOUT THE USER\nText');
+    const params = {
+      ...base,
+      mode: 'entry' as const,
+      userName: ' ',
+      aboutMe: '\n',
+      stylesBlock: '',
+      languageBlock: '',
+    };
+    expect(
+      buildResponseSystemMessages(params).map((message) => message.role),
+    ).toEqual(['system']);
+    expect(
+      buildResponseSystemPromptParts({ ...params, aboutMe: 'Text' })
+        .profileContext,
+    ).toBe('[USER_PROFILE]\nABOUT THE USER\nText');
   });
 
   it('does not silently trim long user data to meet an instruction budget', () => {

@@ -975,7 +975,13 @@ export class UsersService {
 
     const users = entities.map(
       (u: UserWithSubscriptionState & { plans?: Plan[] }) => {
-        const c = countsByUserId.get(u.id) ?? { d: 0, e: 0, moments: 0, c: 0, cd: 0 };
+        const c = countsByUserId.get(u.id) ?? {
+          d: 0,
+          e: 0,
+          moments: 0,
+          c: 0,
+          cd: 0,
+        };
 
         const subscriptionState = u.subscriptionState ?? null;
         const activePlan = subscriptionState

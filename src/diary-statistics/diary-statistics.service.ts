@@ -51,12 +51,17 @@ export class DiaryStatisticsService {
     // A queued event must still belong to the account authenticated at delivery.
     if (data.ownerId !== userId) throw new ForbiddenException();
     const createdAt = new Date(data.createdAt);
-    const result = await this.dataSource.createQueryBuilder()
-      .insert().into(MomentCreationStat)
+    const result = await this.dataSource
+      .createQueryBuilder()
+      .insert()
+      .into(MomentCreationStat)
       .values({ userId, momentId: data.momentId, createdAt })
-      .orIgnore().returning('id').execute();
-    if (result.raw.length) {
-      void this.pushNotificationsService.markDiaryActivityCreated({ userId, activityCreatedAt: createdAt })
+      .orIgnore()
+      .returning('id')
+      .execute();
+    if (Array.isArray(result.raw) && result.raw.length > 0) {
+      void this.pushNotificationsService
+        .markDiaryActivityCreated({ userId, activityCreatedAt: createdAt })
         .catch(() => {});
     }
     return { recorded: true };

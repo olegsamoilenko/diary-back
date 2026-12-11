@@ -10,8 +10,9 @@ describe('public onboarding config', () => {
     ['unknown', 'japaneseGarden'],
     ['', 'japaneseGarden'],
   ])('resolves starter theme %s', (value, expected) => {
-    expect(buildOnboardingConfig({ ONBOARDING_STARTER_THEME: value }).starterTheme)
-      .toBe(expected);
+    expect(
+      buildOnboardingConfig({ ONBOARDING_STARTER_THEME: value }).starterTheme,
+    ).toBe(expected);
   });
   it.each(['pastel-refined', 'quick-start'])(
     'serves %s under the compatible schema',

@@ -275,7 +275,14 @@ const container = process.env.ADMIN_GROWTH_POSTGRES_CONTAINER;
       ).toEqual([
         ['entries'],
         ['dialogs', 'checkins'],
-        ['entries', 'checkins', 'checkins', 'checkinDialogs', 'task', 'moments'],
+        [
+          'entries',
+          'checkins',
+          'checkins',
+          'checkinDialogs',
+          'task',
+          'moments',
+        ],
       ]);
       expect(user.visits).toMatchObject([
         { actions: [{ type: 'entries', hasAiAnalysis: false }] },

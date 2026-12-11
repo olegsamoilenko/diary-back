@@ -154,7 +154,9 @@ export function buildResponseSystemPromptParts(
   const profile = [
     name && `Name:${name}.`,
     params.aboutMe?.trim() && `ABOUT THE USER\n${params.aboutMe}`,
-  ].filter(Boolean).join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
   return {
     profileContext: profile ? `[USER_PROFILE]\n${profile}` : '',
     stablePrefix: joinPromptBlocks([
@@ -220,7 +222,9 @@ export function buildResponseSystemMessages(
         parts.dynamicSuffix,
       ]),
     },
-    ...(parts.profileContext ? [{ role: 'user' as const, content: parts.profileContext }] : []),
+    ...(parts.profileContext
+      ? [{ role: 'user' as const, content: parts.profileContext }]
+      : []),
   ];
 }
 

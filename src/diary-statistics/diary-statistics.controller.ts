@@ -27,7 +27,10 @@ export class DiaryStatisticsController {
 
   @UseGuards(AuthGuard('jwt'))
   @Post('add-moment-stat')
-  addMomentStat(@ActiveUserData() user: ActiveUserDataT, @Body() body: CreateMomentStatDto) {
+  addMomentStat(
+    @ActiveUserData() user: ActiveUserDataT,
+    @Body() body: CreateMomentStatDto,
+  ) {
     return this.diaryStatisticsService.addMomentStat(user.id, body);
   }
 

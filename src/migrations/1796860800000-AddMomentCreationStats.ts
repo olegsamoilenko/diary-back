@@ -12,7 +12,9 @@ export class AddMomentCreationStats1796860800000 implements MigrationInterface {
         CONSTRAINT "FK_moment_creation_user" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE SET NULL
       )
     `);
-    await runner.query('CREATE INDEX IF NOT EXISTS "IDX_moment_creation_date" ON "moment_creation_stats" ("created_at")');
+    await runner.query(
+      'CREATE INDEX IF NOT EXISTS "IDX_moment_creation_date" ON "moment_creation_stats" ("created_at")',
+    );
   }
 
   async down(runner: QueryRunner): Promise<void> {

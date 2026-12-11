@@ -1,4 +1,12 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, Unique } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  Unique,
+} from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('moment_creation_stats')
@@ -12,7 +20,10 @@ export class MomentCreationStat {
   userId: number | null;
 
   @ManyToOne(() => User, { onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'user_id', foreignKeyConstraintName: 'FK_moment_creation_user' })
+  @JoinColumn({
+    name: 'user_id',
+    foreignKeyConstraintName: 'FK_moment_creation_user',
+  })
   user: User | null;
 
   @Column({ name: 'moment_id', type: 'uuid' })
