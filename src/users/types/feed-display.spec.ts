@@ -7,8 +7,12 @@ describe('feed display settings', () => {
     ['calendarCards', 'moments'],
     ['entriesCards', 'showMoments'],
   ])('validates the moments switch in %s', (section, field) => {
-    expect(parseFeedDisplay({ section, changes: { [field]: false } }).changes).toEqual({ [field]: false });
-    expect(() => parseFeedDisplay({ section, changes: { [field]: 'false' } })).toThrow();
+    expect(
+      parseFeedDisplay({ section, changes: { [field]: false } }).changes,
+    ).toEqual({ [field]: false });
+    expect(() =>
+      parseFeedDisplay({ section, changes: { [field]: 'false' } }),
+    ).toThrow();
   });
   it('accepts distinct calendar day boundaries, including across midnight', () => {
     const parse = (dayPeriod: unknown, section = 'calendarCards') =>

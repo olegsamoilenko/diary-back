@@ -212,7 +212,10 @@ export class SubscriptionsService {
   }
 
   // Settings must not bootstrap or migrate a legacy account.
-  private async settingsAccessState(userId: number, runtime: SubscriptionRuntime) {
+  private async settingsAccessState(
+    userId: number,
+    runtime: SubscriptionRuntime,
+  ) {
     if (runtime === SubscriptionRuntime.LEGACY_COMPAT) {
       const plan = await this.plansRepository.findOne({
         where: { userId, actual: true },
@@ -221,11 +224,14 @@ export class SubscriptionsService {
       if (plan) {
         const draft = this.legacyMapper.toUserPlanStateDraft(userId, plan);
         const subscription = Object.assign(new UserPlanState(), draft);
-        const purchasedCredits = await this.creditWalletService?.getSummary(userId);
+        const purchasedCredits =
+          await this.creditWalletService?.getSummary(userId);
         return {
           subscription,
           purchasedCredits,
-          aiAccess: purchasedCredits && buildEffectiveAiAccess(subscription, purchasedCredits),
+          aiAccess:
+            purchasedCredits &&
+            buildEffectiveAiAccess(subscription, purchasedCredits),
           advertisingAccess: buildAdvertisingAccess(subscription),
         };
       }
@@ -237,7 +243,8 @@ export class SubscriptionsService {
     const { subscription, purchasedCredits, aiAccess, advertisingAccess } =
       await this.settingsAccessState(userId, runtime);
     const canEnableDefaultAi =
-      (aiAccess?.status ?? subscription?.accessStatus) === SubscriptionAccessStatus.ACTIVE;
+      (aiAccess?.status ?? subscription?.accessStatus) ===
+      SubscriptionAccessStatus.ACTIVE;
     // Keep store records, purchase tokens and billing metadata out of the browser.
     return {
       canEnableDefaultAi,
@@ -252,12 +259,17 @@ export class SubscriptionsService {
         usedCredits: subscription?.usedCredits ?? 0,
         useWithoutSubscription: subscription?.useWithoutSubscription === true,
         advertising: advertisingAccess?.status ?? 'UNKNOWN',
-        aiSource: canEnableDefaultAi ? aiAccess?.source ?? 'SUBSCRIPTION' : 'NONE',
+        aiSource: canEnableDefaultAi
+          ? (aiAccess?.source ?? 'SUBSCRIPTION')
+          : 'NONE',
         purchasedBalance: purchasedCredits
           ? purchasedCredits.remaining - purchasedCredits.debt
           : null,
-        hasPurchasedHistory: !!purchasedCredits &&
-          (purchasedCredits.total > 0 || purchasedCredits.used > 0 || purchasedCredits.debt > 0),
+        hasPurchasedHistory:
+          !!purchasedCredits &&
+          (purchasedCredits.total > 0 ||
+            purchasedCredits.used > 0 ||
+            purchasedCredits.debt > 0),
       },
     };
   }

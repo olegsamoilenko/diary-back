@@ -82,7 +82,8 @@ export class ConversationService {
           dto.contextCreatedAt ?? dto.createdAt,
           dto.timezone,
         ),
-        locale: user.settings.conversationLanguage ?? user.settings.lang ?? 'en',
+        locale:
+          user.settings.conversationLanguage ?? user.settings.lang ?? 'en',
       },
       aboutMe: '',
       metricsBlock: '',

@@ -445,7 +445,8 @@ export class PeriodicAnalysisService {
       timeContext: {
         timeZone: dto.timezone,
         nowLocalText: asOfLocal,
-        locale: user.settings.conversationLanguage ?? user.settings.lang ?? 'en',
+        locale:
+          user.settings.conversationLanguage ?? user.settings.lang ?? 'en',
       },
       aboutMe: '',
       metricsBlock: '',

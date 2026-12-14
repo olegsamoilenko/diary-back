@@ -81,7 +81,13 @@ describe('SubscriptionsService', () => {
   });
 
   it('projects the current mode and wallet without store or private metadata', async () => {
-    const wallet = { total: 3000, used: 2000, remaining: 1000, debt: 100, revoked: 0 };
+    const wallet = {
+      total: 3000,
+      used: 2000,
+      remaining: 1000,
+      debt: 100,
+      revoked: 0,
+    };
     const subscription = Object.assign(new UserPlanState(), {
       basePlanId: SubscriptionBasePlanId.AD_FREE_Y1,
       name: 'AdFree',
@@ -94,15 +100,22 @@ describe('SubscriptionsService', () => {
       subscription,
       purchasedCredits: wallet,
       aiAccess: buildEffectiveAiAccess(subscription, wallet),
-      advertisingAccess: { status: 'AD_FREE', reason: 'PAID_SUBSCRIPTION', validUntil: null },
+      advertisingAccess: {
+        status: 'AD_FREE',
+        reason: 'PAID_SUBSCRIPTION',
+        validUntil: null,
+      },
       advertisingRollout: buildAdvertisingRollout(),
     });
     const result = await service.getSettingsAccess(167, SubscriptionRuntime.V2);
     expect(result).toMatchObject({
       canEnableDefaultAi: true,
       planSummary: {
-        basePlanId: 'ad-free-y1', advertising: 'AD_FREE',
-        aiSource: 'PURCHASED_CREDITS', purchasedBalance: 900, hasPurchasedHistory: true,
+        basePlanId: 'ad-free-y1',
+        advertising: 'AD_FREE',
+        aiSource: 'PURCHASED_CREDITS',
+        purchasedBalance: 900,
+        hasPurchasedHistory: true,
       },
     });
     expect(JSON.stringify(result)).not.toContain('private-');
@@ -111,17 +124,26 @@ describe('SubscriptionsService', () => {
   it('uses effective access including purchased credits, with the legacy plan fallback', async () => {
     const current = jest.spyOn(service, 'getCurrentUserSubscription');
     current.mockResolvedValueOnce({
-      subscription: null, aiAccess: { status: SubscriptionAccessStatus.ACTIVE },
+      subscription: null,
+      aiAccess: { status: SubscriptionAccessStatus.ACTIVE },
     } as any);
-    await expect(service.canEnableDefaultAi(167, SubscriptionRuntime.V2)).resolves.toBe(true);
+    await expect(
+      service.canEnableDefaultAi(167, SubscriptionRuntime.V2),
+    ).resolves.toBe(true);
     current.mockResolvedValueOnce({
       subscription: { accessStatus: SubscriptionAccessStatus.ACTIVE },
       aiAccess: { status: SubscriptionAccessStatus.BLOCKED },
     } as any);
-    await expect(service.canEnableDefaultAi(167, SubscriptionRuntime.V2)).resolves.toBe(false);
+    await expect(
+      service.canEnableDefaultAi(167, SubscriptionRuntime.V2),
+    ).resolves.toBe(false);
     plansRepository.findOne.mockImplementationOnce(async () => ({ id: 1 }));
-    legacyMapper.toUserPlanStateDraft.mockReturnValueOnce({ accessStatus: SubscriptionAccessStatus.ACTIVE });
-    await expect(service.canEnableDefaultAi(167, SubscriptionRuntime.LEGACY_COMPAT)).resolves.toBe(true);
+    legacyMapper.toUserPlanStateDraft.mockReturnValueOnce({
+      accessStatus: SubscriptionAccessStatus.ACTIVE,
+    });
+    await expect(
+      service.canEnableDefaultAi(167, SubscriptionRuntime.LEGACY_COMPAT),
+    ).resolves.toBe(true);
     expect(current).toHaveBeenCalledTimes(2);
   });
 
