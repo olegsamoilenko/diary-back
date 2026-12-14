@@ -211,6 +211,61 @@ export class SubscriptionsService {
     });
   }
 
+  // Settings must not bootstrap or migrate a legacy account.
+  private async settingsAccessState(userId: number, runtime: SubscriptionRuntime) {
+    if (runtime === SubscriptionRuntime.LEGACY_COMPAT) {
+      const plan = await this.plansRepository.findOne({
+        where: { userId, actual: true },
+        order: { id: 'DESC' },
+      });
+      if (plan) {
+        const draft = this.legacyMapper.toUserPlanStateDraft(userId, plan);
+        const subscription = Object.assign(new UserPlanState(), draft);
+        const purchasedCredits = await this.creditWalletService?.getSummary(userId);
+        return {
+          subscription,
+          purchasedCredits,
+          aiAccess: purchasedCredits && buildEffectiveAiAccess(subscription, purchasedCredits),
+          advertisingAccess: buildAdvertisingAccess(subscription),
+        };
+      }
+    }
+    return this.getCurrentUserSubscription(userId);
+  }
+
+  async getSettingsAccess(userId: number, runtime: SubscriptionRuntime) {
+    const { subscription, purchasedCredits, aiAccess, advertisingAccess } =
+      await this.settingsAccessState(userId, runtime);
+    const canEnableDefaultAi =
+      (aiAccess?.status ?? subscription?.accessStatus) === SubscriptionAccessStatus.ACTIVE;
+    // Keep store records, purchase tokens and billing metadata out of the browser.
+    return {
+      canEnableDefaultAi,
+      planSummary: {
+        basePlanId: subscription?.basePlanId ?? null,
+        name: subscription?.name ?? null,
+        source: subscription?.source ?? null,
+        billingStatus: subscription?.billingStatus ?? null,
+        accessReason: subscription?.metadata?.accessReason ?? null,
+        expiryTime: subscription?.expiryTime ?? null,
+        creditsLimit: subscription?.creditsLimit ?? 0,
+        usedCredits: subscription?.usedCredits ?? 0,
+        useWithoutSubscription: subscription?.useWithoutSubscription === true,
+        advertising: advertisingAccess?.status ?? 'UNKNOWN',
+        aiSource: canEnableDefaultAi ? aiAccess?.source ?? 'SUBSCRIPTION' : 'NONE',
+        purchasedBalance: purchasedCredits
+          ? purchasedCredits.remaining - purchasedCredits.debt
+          : null,
+        hasPurchasedHistory: !!purchasedCredits &&
+          (purchasedCredits.total > 0 || purchasedCredits.used > 0 || purchasedCredits.debt > 0),
+      },
+    };
+  }
+
+  async canEnableDefaultAi(userId: number, runtime: SubscriptionRuntime) {
+    return (await this.getSettingsAccess(userId, runtime)).canEnableDefaultAi;
+  }
+
   async getCurrentUserSubscription(userId: number) {
     let now = new Date();
     let result = await this.refreshEffectiveAccessState(userId, now);

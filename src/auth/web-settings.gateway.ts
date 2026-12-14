@@ -1,13 +1,27 @@
-import { Inject, forwardRef } from '@nestjs/common';
+import { Inject, forwardRef, UseGuards } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { WebSocketGateway } from '@nestjs/websockets';
+import {
+  WebSocketGateway,
+  SubscribeMessage,
+  ConnectedSocket,
+  MessageBody,
+} from '@nestjs/websockets';
 import { Namespace, Socket } from 'socket.io';
 import { Repository } from 'typeorm';
 import { Subscription } from 'rxjs';
 import { UsersService } from '../users/users.service';
 import { UserSession } from './entities/user-session.entity';
-import { resolveWebSession } from './web-link.controller';
+import { PlanGuard } from '../ai/guards/plan.guard';
+import { AiGateway } from '../ai/gateway/ai.gateway';
+import { AuthenticatedSocket } from '../ai/types/socket';
+import {
+  WebEntryGuard,
+  entryPayload,
+  WebTurn,
+  webToken,
+} from './web-entry.guard';
+import { resolveWebSession, webModel } from './web-link.controller';
 
 type SettingsEvents = {
   settings_changed: () => void;
@@ -15,7 +29,7 @@ type SettingsEvents = {
 };
 type SessionData = { owner: number; deviceId: string };
 
-// Same Socket.IO server as mobile. Browser sessions receive invalidations only.
+// Same Socket.IO server as mobile. Only the guarded text dialog accepts browser input.
 @WebSocketGateway({ namespace: '/web-settings' })
 export class WebSettingsGateway {
   constructor(
@@ -24,6 +38,7 @@ export class WebSettingsGateway {
     private readonly users: UsersService,
     @InjectRepository(UserSession)
     private readonly devices: Repository<UserSession>,
+    private readonly ai: AiGateway,
   ) {}
   private changes?: Subscription;
   afterInit(namespace: Namespace<never, SettingsEvents, never, SessionData>) {
@@ -34,12 +49,7 @@ export class WebSettingsGateway {
         (production ? 'https://app.nemoryai.com' : 'http://127.0.0.1:5173');
       if (client.handshake.headers.origin !== origin)
         return next(new Error('Forbidden'));
-      const prefix = (production ? '__Host-' : '') + 'nemory-web-session=';
-      const token = client.handshake.headers.cookie
-        ?.split(';')
-        .map((v) => v.trim())
-        .find((v) => v.startsWith(prefix))
-        ?.slice(prefix.length);
+      const token = webToken(client.handshake.headers.cookie);
       void resolveWebSession(token, this.jwt, this.users, this.devices).then(
         ({ profile, where }) => {
           client.data.owner = profile.id;
@@ -82,6 +92,31 @@ export class WebSettingsGateway {
     client.emit('settings_changed');
     client.emit('journal_changed');
   }
+  @SubscribeMessage('web_entry_dialog')
+  @UseGuards(WebEntryGuard, PlanGuard)
+  async continueEntry(
+    @MessageBody() turn: WebTurn,
+    @ConnectedSocket() client: AuthenticatedSocket,
+  ) {
+    const settings = await this.users.getUserSettings(turn.owner);
+    if (!settings || client.user?.id !== turn.owner || client.disconnected) {
+      client.emit('ai_stream_dialog_error', { statusMessage: 'unavailable' });
+      return;
+    }
+    const data = entryPayload(turn, webModel(settings.aiModel), settings.lang);
+    if (turn.analysis) {
+      await this.ai.handleStreamAiComment(
+        {
+          ...data,
+          generateShortReflection: settings.shortAiReflectionEnabled === true,
+        },
+        client,
+      );
+    } else {
+      await this.ai.handleStreamAiDialog(data, client);
+    }
+  }
+
   onModuleDestroy() {
     this.changes?.unsubscribe();
   }

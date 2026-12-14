@@ -18,7 +18,15 @@ export function proofHash(value: unknown) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+export type JournalPhrase = {
+  version: 1;
+  salt: string;
+  box: string;
+  hash: string;
+  usedBy?: string;
+};
 export type Control = {
+  phrase?: JournalPhrase | null;
   generation?: number;
   primary_device: string;
   primary_proof: string;

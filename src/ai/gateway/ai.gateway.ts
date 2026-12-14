@@ -767,7 +767,7 @@ export class AiGateway implements OnGatewayConnection {
       metrics: EntryMetrics | null;
       aboutMe?: string;
       entryContent: OpenAiMessage;
-      entryAiComment: OpenAiMessage;
+      entryAiComment?: OpenAiMessage;
       entryDialogs?: OpenAiMessage[];
       userMemory: OpenAiMessage;
       assistantMemory: OpenAiMessage;

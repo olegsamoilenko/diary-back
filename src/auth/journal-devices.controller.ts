@@ -32,6 +32,7 @@ type Action = {
   verifier?: string;
   box?: string;
   resumeInstallation?: boolean;
+  salt?: string;
 };
 type Member = {
   id: number;
@@ -80,7 +81,9 @@ export class JournalDevicesController {
     }
     const needsRecoveryOptions = !primary || body.resumeInstallation === false;
     let verified = false;
-    if (needsRecoveryOptions) {
+    const phraseEnabled = state.phrase !== undefined;
+    let registered = false;
+    if (needsRecoveryOptions || phraseEnabled || state.phrase) {
       const account = await this.db.getRepository(User).findOne({
         where: { id },
         select: {
@@ -90,6 +93,7 @@ export class JournalDevicesController {
           role: true,
         },
       });
+      registered = !!account?.isRegistered && account.role !== Role.ADMIN;
       verified = Boolean(
         account?.isRegistered &&
           account.role !== Role.ADMIN &&
@@ -97,6 +101,16 @@ export class JournalDevicesController {
           account.email,
       );
     }
+    const backup = state.phrase;
+    const phrase =
+      registered && backup && (!backup.usedBy || backup.usedBy === hash)
+        ? {
+            version: backup.version,
+            salt: backup.salt,
+            box: backup.box,
+            owner: id,
+          }
+        : undefined;
     if (!primary) {
       const member = await this.db.getRepository(UserSession).exist({
         where: {
@@ -109,6 +123,7 @@ export class JournalDevicesController {
       if (!member)
         return {
           role: 'unlinked',
+          ...(phrase && { phrase }),
           recoveryReady: !!state.recovery_hash && !state.recovery_used_by,
           canStartNew:
             verified &&
@@ -122,6 +137,9 @@ export class JournalDevicesController {
     );
     return {
       role: 'primary',
+      ...(registered && phraseEnabled && { canSavePhrase: true }),
+      ...(phrase &&
+        (!backup?.usedBy || body.resumeInstallation === false) && { phrase }),
       ...(body.resumeInstallation === false
         ? {
             missingLocalKey: true,
@@ -276,7 +294,7 @@ export class JournalDevicesController {
         },
       );
       await m.query(
-        'UPDATE journal_device_control SET generation=generation+1,primary_device=$2,primary_proof=$3,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
+        'UPDATE journal_device_control SET generation=generation+1,primary_device=$2,primary_proof=$3,phrase=NULL,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
         [id, deviceId, proof],
       );
       return peers.raw as { deviceId: string }[];
@@ -346,7 +364,7 @@ export class JournalDevicesController {
       );
       await sessions.delete({ userId: id, deviceId: current.primary_device });
       await m.query(
-        'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
+        'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,phrase=NULL,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
         [id, deviceId, hash],
       );
     });
@@ -364,10 +382,10 @@ export class JournalDevicesController {
     const { id, deviceId } = req.user;
     const result = await this.db.transaction(async (m) => {
       let disconnected: string | undefined;
-      await m.getRepository(User).findOneOrFail({
+      const user = await m.getRepository(User).findOneOrFail({
         where: { id },
         lock: { mode: 'pessimistic_write' },
-        select: { id: true },
+        select: { id: true, isRegistered: true, role: true },
       });
       const state = await control(m, id);
       if (
@@ -379,7 +397,13 @@ export class JournalDevicesController {
           .exist({ where: { userId: id, deviceId } }))
       )
         throw new ForbiddenException();
-      if (body.action === 'backup') {
+      if (body.action === 'remove-phrase') {
+        if (body.owner !== id) throw new ForbiddenException();
+        await m.query(
+          'UPDATE journal_device_control SET phrase=NULL WHERE user_id=$1',
+          [id],
+        );
+      } else if (body.action === 'backup' || body.action === 'backup-phrase') {
         if (body.owner !== id) throw new ForbiddenException();
         // 24-byte nonce and a secretbox-encrypted 32-byte journal key.
         if (
@@ -387,10 +411,35 @@ export class JournalDevicesController {
           !/^[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{64}$/.test(body.box)
         )
           throw new BadRequestException();
-        await m.query(
-          'UPDATE journal_device_control SET recovery_hash=$2,recovery_box=$3,recovery_used_by=NULL WHERE user_id=$1',
-          [id, proofHash(body.verifier), body.box],
-        );
+        if (body.action === 'backup-phrase') {
+          if (
+            state.phrase === undefined ||
+            !user.isRegistered ||
+            user.role === Role.ADMIN
+          )
+            throw new ForbiddenException();
+          if (
+            typeof body.salt !== 'string' ||
+            !/^[A-Za-z0-9_-]{43}$/.test(body.salt)
+          )
+            throw new BadRequestException();
+          await m.query(
+            'UPDATE journal_device_control SET phrase=$2, recovery_hash=CASE WHEN recovery_used_by IS NULL THEN recovery_hash END, recovery_box=CASE WHEN recovery_used_by IS NULL THEN recovery_box END, recovery_used_by=NULL WHERE user_id=$1',
+            [
+              id,
+              JSON.stringify({
+                version: 1,
+                salt: body.salt,
+                box: body.box,
+                hash: proofHash(body.verifier),
+              }),
+            ],
+          );
+        } else
+          await m.query(
+            "UPDATE journal_device_control SET recovery_hash=$2,recovery_box=$3,recovery_used_by=NULL,phrase=CASE WHEN phrase->>'usedBy' IS NULL THEN phrase END WHERE user_id=$1",
+            [id, proofHash(body.verifier), body.box],
+          );
       } else {
         const target = (await this.members(m, id)).find(
           (d) => d.id === body.target && d.deviceId !== deviceId,
@@ -407,7 +456,7 @@ export class JournalDevicesController {
           target.journalProofHash
         ) {
           await m.query(
-            'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
+            'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,phrase=NULL,recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1',
             [id, target.deviceId, target.journalProofHash],
           );
         } else throw new BadRequestException();
@@ -431,6 +480,7 @@ export class JournalDevicesController {
       proof: string;
       verifier: string;
       signingKey: string;
+      phrase?: boolean;
       label?: string;
     },
   ) {
@@ -444,10 +494,13 @@ export class JournalDevicesController {
     const verifier = proofHash(body.verifier);
     const proof = proofHash(body.proof);
     await this.sessions.requireMobileSession(req.user.id, req.user.deviceId);
-    const rows: { user_id: number }[] = await this.db.query(
-      'SELECT user_id FROM journal_device_control WHERE recovery_hash=$1',
-      [verifier],
-    );
+    const viaPhrase = body.phrase === true;
+    const rows: { user_id: number }[] = viaPhrase
+      ? [{ user_id: req.user.id }]
+      : await this.db.query(
+          'SELECT user_id FROM journal_device_control WHERE recovery_hash=$1',
+          [verifier],
+        );
     if (!rows.length) throw new ForbiddenException();
     const owner = rows[0].user_id;
     const result = await this.db.transaction(async (m) => {
@@ -455,13 +508,18 @@ export class JournalDevicesController {
         .getRepository(User)
         .findOne({ where: { id: owner }, lock: { mode: 'pessimistic_write' } });
       const state = await control(m, owner);
+      const backup = state?.phrase;
+      const box = viaPhrase ? backup?.box : state?.recovery_box;
+      const usedBy = viaPhrase ? backup?.usedBy : state?.recovery_used_by;
       if (
         !user ||
         user.role === Role.ADMIN ||
         !state ||
-        state.recovery_hash !== verifier ||
-        !state.recovery_box ||
-        (state.recovery_used_by && state.recovery_used_by !== proof)
+        !box ||
+        (viaPhrase
+          ? !user.isRegistered || backup?.hash !== verifier
+          : state.recovery_hash !== verifier) ||
+        (usedBy && usedBy !== proof)
       )
         throw new ForbiddenException();
       if (
@@ -477,10 +535,7 @@ export class JournalDevicesController {
         userId: owner,
         deviceId: state.primary_device,
       });
-      if (
-        state.recovery_used_by &&
-        (!previous || previous.devicePubKey !== body.signingKey)
-      )
+      if (usedBy && (!previous || previous.devicePubKey !== body.signingKey))
         throw new UnauthorizedException();
       const current = await registry.findOneBy({
         userId: owner,
@@ -489,7 +544,7 @@ export class JournalDevicesController {
       });
       if (current && current.devicePubKey !== body.signingKey)
         throw new UnauthorizedException();
-      const deviceId = state.recovery_used_by
+      const deviceId = usedBy
         ? state.primary_device
         : (current?.deviceId ?? randomUUID());
       const tokens = await this.sessions.issueTokens(
@@ -511,14 +566,16 @@ export class JournalDevicesController {
         },
       );
       await m.query(
-        'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,recovery_used_by=$3 WHERE user_id=$1',
+        viaPhrase
+          ? "UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,phrase=jsonb_set(phrase,'{usedBy}',to_jsonb($3::char(64))),recovery_hash=NULL,recovery_box=NULL,recovery_used_by=NULL WHERE user_id=$1"
+          : 'UPDATE journal_device_control SET primary_device=$2,primary_proof=$3,phrase=NULL,recovery_used_by=$3 WHERE user_id=$1',
         [owner, deviceId, proof],
       );
       return {
         disconnected:
           previous && previous.deviceId !== deviceId ? previous.deviceId : null,
         ...tokens,
-        box: state.recovery_box,
+        box,
         user: pairedMobileProfile(user),
       };
     });

@@ -15,6 +15,8 @@ import { User } from '../../users/entities/user.entity';
   '"generation" BETWEEN 0 AND 4000000',
 )
 export class JournalDeviceControl {
+  @Column({ type: 'jsonb', nullable: true })
+  phrase: import('../journal-device-access').JournalPhrase | null;
   @Column({ type: 'integer', default: 0 })
   generation: number;
 

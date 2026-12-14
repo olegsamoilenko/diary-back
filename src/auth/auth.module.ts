@@ -3,6 +3,7 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UsersModule } from '../users/users.module';
 import { EmailsModule } from '../emails/emails.module';
+import { SupportModule } from '../support/support.module';
 import { JwtModule } from '@nestjs/jwt';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AdminJwtStrategy } from './strategies/admin-jwt.strategies';
@@ -26,6 +27,7 @@ import {
   WebLinkInternalGuard,
 } from './web-link.controller';
 import { AiModule } from 'src/ai/ai.module';
+import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 
 @Module({
   imports: [
@@ -47,10 +49,12 @@ import { AiModule } from 'src/ai/ai.module';
     TypeOrmModule.forFeature([UserSession, JournalDeviceControl]),
     forwardRef(() => UsersModule),
     EmailsModule,
+    SupportModule,
     SmsModule,
     SaltModule,
     AdminsModule,
     PlansModule,
+    SubscriptionsModule,
     AiModule,
   ],
   providers: [

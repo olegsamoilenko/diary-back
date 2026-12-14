@@ -83,6 +83,6 @@ import { PushNotificationsModule } from 'src/push-notifications/push-notificatio
     AiPreferencesController,
     ModelReviewController,
   ],
-  exports: [AiService, PlanGateway, AiPreferencesService],
+  exports: [AiService, AiGateway, PlanGateway, AiPreferencesService],
 })
 export class AiModule {}

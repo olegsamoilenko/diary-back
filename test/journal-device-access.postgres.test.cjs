@@ -83,6 +83,9 @@ test(
       UNIQUE("userId","deviceId"))`);
       await new RecordDevicePairings1796587200000().up(db);
       await new JournalRecoveryGeneration1796774400000().up(db);
+      await new (require('../src/migrations/1797292800000-JournalPhrase').JournalPhrase1797292800000)().up(
+        db,
+      );
       const [user, clean] = await db.query(
         `INSERT INTO users(uuid,role,"isRegistered") VALUES ('journal','user',false),('fresh','user',false) RETURNING *`,
       );
@@ -354,11 +357,20 @@ test(
         'UPDATE journal_device_control SET recovery_hash=$1, recovery_box=$2, recovery_used_by=NULL WHERE user_id=$3',
         [proofHash(verifier), box, user.id],
       );
-      const restored = await api.recover(login, { set() {} }, {
-        verifier, proof: newProof, signingKey: newKey,
-      });
+      const restored = await api.recover(
+        login,
+        { set() {} },
+        {
+          verifier,
+          proof: newProof,
+          signingKey: newKey,
+        },
+      );
       for (const resumeInstallation of [false, true]) {
-        const stale = await api.status(login, { proof: newProof, resumeInstallation });
+        const stale = await api.status(login, {
+          proof: newProof,
+          resumeInstallation,
+        });
         assert.equal(stale.role, 'unlinked');
       }
       await sessions.requireMobileSession(user.id, restored.deviceId);
@@ -374,10 +386,64 @@ test(
       const newer = { user: { id: user.id, deviceId: 'after-recovery' } };
       await sessions.issueTokens(user, newer.user.deviceId, newKey);
       const resumed = await api.status(newer, {
-        proof: newProof, resumeInstallation: true,
+        proof: newProof,
+        resumeInstallation: true,
       });
       assert.equal(resumed.role, 'primary');
-      await assert.rejects(sessions.requireMobileSession(user.id, restored.deviceId));
+      await assert.rejects(
+        sessions.requireMobileSession(user.id, restored.deviceId),
+      );
+      await db.query('UPDATE users SET "isRegistered"=true WHERE id=$1', [
+        user.id,
+      ]);
+      const pass = random(),
+        salt = random();
+      const inputPk = {
+        action: 'backup-phrase',
+        owner: user.id,
+        proof: newProof,
+        salt,
+        box,
+        verifier: pass,
+      };
+      await assert.rejects(api.change(newer, { ...inputPk, proof: random() }));
+      await api.change(newer, inputPk);
+      await api.change(newer, {
+        action: 'backup',
+        owner: user.id,
+        proof: newProof,
+        box,
+        verifier: random(),
+      });
+      const nextStatus = await api.status(newer, {
+        proof: newProof,
+        resumeInstallation: true,
+      });
+      assert.equal(nextStatus.recoveryReady, true);
+      assert.deepEqual(nextStatus.phrase, {
+        owner: user.id,
+        version: 1,
+        salt,
+        box,
+      });
+      const otherProof = random();
+      const request = {
+        phrase: true,
+        proof: otherProof,
+        signingKey: newKey,
+        verifier: pass,
+      };
+      await assert.rejects(
+        api.recover(login, { set() {} }, { ...request, verifier: random() }),
+      );
+      const byKey = await api.recover(login, { set() {} }, request);
+      assert.equal(byKey.box, box);
+      await assert.rejects(
+        api.recover(login, { set() {} }, { ...request, proof: random() }),
+      );
+      await assert.rejects(
+        sessions.requireMobileSession(user.id, newer.user.deviceId),
+      );
       await new RecordDevicePairings1796587200000().down(db);
     } finally {
       await db.destroy();

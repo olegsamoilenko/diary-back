@@ -89,6 +89,14 @@ registration state, sign-in provider and verified email. Browser sessions read
 the same profile from their authenticated settings response. Existing mobile
 clients keep their original settings contract.
 
+The browser settings response includes the account UUID and `profile.canEditName`.
+An older server without this flag keeps the name read-only. The only accepted
+profile edit is a standalone `profileName` patch with `base` and `name`. The
+linked session supplies the owner. The database compares the previous name
+in the update condition and a mismatch returns HTTP 409. Successful changes
+publish the usual `settings_changed` signal. Registration and credential changes
+remain in the Android app.
+
 A password change locks the user row, checks the previously verified password
 hash and keeps the device named in the signed access token. Clients presenting
 an older token without a device claim receive 401 before any write and can

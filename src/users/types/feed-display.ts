@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { isCheckinButtonId } from './checkin-settings';
 
 const shared = [
+  'moments',
   'conversations',
   'tasks',
   'events',
@@ -60,7 +61,7 @@ const fields = {
     'summary',
   ],
   calendarCards: [...shared, 'collapseWeekOnScroll'],
-  entriesCards: ['showCheckins'],
+  entriesCards: ['showCheckins', 'showMoments'],
 };
 
 type Section =

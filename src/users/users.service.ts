@@ -1562,6 +1562,16 @@ export class UsersService {
     return (await this.findById(guest.id))!;
   }
 
+  async changeProfileName(userId: number, base: string | null, name: string) {
+    const result = await this.usersRepository.update(
+      { id: userId, name: base ?? IsNull() },
+      { name },
+    );
+    if (result.affected !== 1)
+      throw new ConflictException('Profile name has changed');
+    this.settingsChanges.next(userId);
+  }
+
   async confirmChangedEmail(user: User) {
     if (!user.email || !user.newEmail)
       throw new BadRequestException('No pending email change');

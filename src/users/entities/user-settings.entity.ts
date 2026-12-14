@@ -89,7 +89,7 @@ export class UserSettings {
   lang: Lang;
 
   @Column({ type: 'varchar', length: 255, nullable: true, default: null })
-  conversationLanguage: ConversationLanguage;
+  conversationLanguage: ConversationLanguage | null;
 
   @Column({ type: 'varchar', length: 255, default: AiModel.GPT_5_6_TERRA })
   aiModel: AiModel;

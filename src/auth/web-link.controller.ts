@@ -23,8 +23,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { Repository } from 'typeorm';
 import { UsersService } from '../users/users.service';
+import { isEmail } from 'class-validator';
+import { SupportService } from '../support/support.service';
+import { SupportMessageCategory } from '../support/types';
+import type { CreateMessageDto } from '../support/dto/create-message.dto';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { AiModel, DEFAULT_AI_MODEL, normalizeAiModel } from '../users/types';
 import { accountProfile } from '../users/account-profile';
-import { TimeFormat } from '../users/types';
+import { CalendarIconFutureRange, ConversationLanguage, DateFormat, FirstDayOfWeek, Font, Lang, TimeFormat } from '../users/types';
 import { AiPreferencesService } from '../ai/ai-preferences.service';
 import { parseToneStyle, webToneStyle } from '../ai/web-tone-style';
 import type { CheckinSettings } from '../users/types/checkin-settings';
@@ -101,7 +107,8 @@ export async function resolveWebSession(
     where,
     state,
     profile: { id: user.id, name: user.name },
-    account: accountProfile(user),
+    subscriptionRuntime: user.subscriptionRuntime,
+    account: { ...accountProfile(user), uuid: user.uuid, canEditName: true },
   };
 }
 
@@ -142,6 +149,22 @@ export function mobileSessionTracker(req: {
   }
   return req.ip ?? 'unknown';
 }
+const calendarSwitches = ['calendarShowMood', 'calendarShowEventIcons', 'calendarShowEventIconsPast',
+  'calendarShowGoalIcons', 'calendarShowGoalIconsPast'] as const;
+const calendarRanges = ['calendarEventIconsFutureRange', 'calendarGoalIconsFutureRange'] as const;
+const responseSwitches = [
+  'aiAnalysisEnabledByDefault', 'checkinAiAnalysisEnabledByDefault', 'shortAiReflectionEnabled',
+] as const;
+const selectableModels = [AiModel.GPT_6_1_TERRA, AiModel.QWEN_4_MAX, AiModel.CLAUDE_SONNET_5_5];
+const mediaModes = ['always', 'never', 'ask'] as const;
+
+// Match the mobile picker without rewriting stored IDs used by released clients.
+export function webModel(value: unknown) {
+  const model = normalizeAiModel(value);
+  if (selectableModels.includes(model)) return model;
+  return model.startsWith('claude-') ? AiModel.CLAUDE_SONNET_5_5 : DEFAULT_AI_MODEL;
+}
+
 @Injectable()
 export class WebLinkInternalGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
@@ -169,6 +192,8 @@ export class WebLinkAuthController {
     @InjectRepository(UserSession)
     private readonly devices: Repository<UserSession>,
     private readonly preferences: AiPreferencesService,
+    private readonly subscriptions: SubscriptionsService,
+    private readonly supportService: SupportService,
   ) {}
 
   private async verify<T extends object>(token: unknown, audience: string) {
@@ -310,16 +335,55 @@ export class WebLinkAuthController {
     return resolveWebSession(token, this.jwt, this.users, this.devices);
   }
 
+  @Post('internal/web-link/support')
+  @UseGuards(WebLinkInternalGuard)
+  @HttpCode(200)
+  async support(
+    @Body() body: { token?: string; owner?: number; message?: Partial<CreateMessageDto> },
+  ) {
+    const { profile } = await this.resolve(body?.token);
+    if (profile.id !== body?.owner) throw new UnauthorizedException();
+    const { email, category, title, text } = body.message ?? {};
+    if (
+      typeof email !== 'string' || email.length > 255 || !isEmail(email.trim()) ||
+      !category || !Object.values(SupportMessageCategory).includes(category) ||
+      typeof title !== 'string' || !title.trim() || title.length > 255 ||
+      typeof text !== 'string' || !text.trim() || text.length > 10000
+    ) throw new BadRequestException();
+    return this.supportService.createMessage(profile.id, {
+      category, email: email.trim(), title: title.trim(), text: text.trim(),
+    });
+  }
+
   @Post('internal/web-link/settings')
   @UseGuards(WebLinkInternalGuard)
   @HttpCode(200)
   async settings(
-    @Body() body: { token?: string; patch?: Record<string, unknown> },
+    @Body() body: { token?: string; patch?: Record<string, unknown>; includeAiAccess?: boolean },
   ) {
-    const { profile, account } = await this.resolve(body?.token);
+    const { profile, account, subscriptionRuntime } = await this.resolve(body?.token);
     const patch = body.patch;
+    let canEnableDefaultAi: boolean | undefined;
     let toneStyle: ReturnType<typeof webToneStyle> | undefined;
-    if (patch && Object.hasOwn(patch, 'toneAndStyle')) {
+    if (patch && Object.hasOwn(patch, 'profileName')) {
+      const change = patch.profileName;
+      if (
+        Object.keys(patch).length !== 1 ||
+        !change || typeof change !== 'object' || Array.isArray(change) ||
+        Object.keys(change).length !== 2 ||
+        !('base' in change) || !('name' in change) ||
+        (change.base !== null && typeof change.base !== 'string') ||
+        typeof change.name !== 'string' || !change.name.trim() ||
+        change.name.includes('\0') || /[\r\n]/.test(change.name) ||
+        [...change.name.trim()].length > 255
+      ) throw new BadRequestException();
+      const name = change.name.trim();
+      if (change.base !== (account.name ?? null)) throw new ConflictException();
+      if (name !== account.name) {
+        await this.users.changeProfileName(profile.id, change.base, name);
+        account.name = name;
+      }
+    } else if (patch && Object.hasOwn(patch, 'toneAndStyle')) {
       if (Object.keys(patch).length !== 1) throw new BadRequestException();
       const change = parseToneStyle(patch.toneAndStyle);
       const saved =
@@ -345,7 +409,17 @@ export class WebLinkAuthController {
           (k) =>
             ![
               'themeSelection',
+              'font',
+              'lang',
+              'conversationLanguage',
               'timeFormat',
+              'dateFormat',
+              'firstDayOfWeek',
+              'aiModel',
+              'entryMediaAnalysisMode',
+              ...responseSwitches,
+              ...calendarSwitches,
+              ...calendarRanges,
               'feedDisplay',
               'metricTracking',
               'metricTrackingBase',
@@ -355,11 +429,48 @@ export class WebLinkAuthController {
         )
       )
         throw new BadRequestException();
+      if ('font' in patch && !Object.values(Font).includes(patch.font as Font))
+        throw new BadRequestException();
+      if ('lang' in patch && !Object.values(Lang).includes(patch.lang as Lang))
+        throw new BadRequestException();
+      if ('conversationLanguage' in patch && patch.conversationLanguage !== null &&
+          !Object.values(ConversationLanguage).includes(patch.conversationLanguage as ConversationLanguage))
+        throw new BadRequestException();
       if (
         'timeFormat' in patch &&
         !Object.values(TimeFormat).includes(patch.timeFormat as TimeFormat)
       )
         throw new BadRequestException();
+      if ('dateFormat' in patch && !Object.values(DateFormat).includes(patch.dateFormat as DateFormat))
+        throw new BadRequestException();
+      if ('firstDayOfWeek' in patch && (typeof patch.firstDayOfWeek !== 'number' ||
+          !Object.values(FirstDayOfWeek).includes(patch.firstDayOfWeek)))
+        throw new BadRequestException();
+      const responseChanges: Partial<Record<typeof responseSwitches[number], boolean>> = {};
+      for (const key of responseSwitches) {
+        if (!(key in patch)) continue;
+        const value = patch[key];
+        if (typeof value !== 'boolean') throw new BadRequestException();
+        responseChanges[key] = value;
+      }
+      if ('aiModel' in patch && !selectableModels.includes(patch.aiModel as AiModel))
+        throw new BadRequestException();
+      if ('entryMediaAnalysisMode' in patch && !mediaModes.includes(patch.entryMediaAnalysisMode as typeof mediaModes[number]))
+        throw new BadRequestException();
+      const calendarChanges: Partial<Record<typeof calendarSwitches[number], boolean> &
+        Record<typeof calendarRanges[number], CalendarIconFutureRange>> = {};
+      for (const key of calendarSwitches) {
+        if (!(key in patch)) continue;
+        const value = patch[key];
+        if (typeof value !== 'boolean') throw new BadRequestException();
+        calendarChanges[key] = value;
+      }
+      for (const key of calendarRanges) {
+        if (!(key in patch)) continue;
+        const value = patch[key] as CalendarIconFutureRange;
+        if (!Object.values(CalendarIconFutureRange).includes(value)) throw new BadRequestException();
+        calendarChanges[key] = value;
+      }
       const changesMetrics =
         'metricTracking' in patch || 'metricTrackingBase' in patch;
       if (
@@ -378,7 +489,17 @@ export class WebLinkAuthController {
           Object.keys(patch).length !== 2)
       )
         throw new BadRequestException();
+      if (responseChanges.aiAnalysisEnabledByDefault || responseChanges.checkinAiAnalysisEnabledByDefault) {
+        canEnableDefaultAi = await this.subscriptions.canEnableDefaultAi(profile.id, subscriptionRuntime);
+        if (!canEnableDefaultAi) throw new ForbiddenException();
+      }
       await this.users.updateUserSettings(profile.id, {
+        ...responseChanges,
+        ...('aiModel' in patch ? { aiModel: patch.aiModel as AiModel } : {}),
+        ...('entryMediaAnalysisMode' in patch
+          ? { entryMediaAnalysisMode: patch.entryMediaAnalysisMode as typeof mediaModes[number] }
+          : {}),
+        ...calendarChanges,
         ...(changesCheckins
           ? {
               checkinSettings: patch.checkinSettings as CheckinSettings,
@@ -394,6 +515,13 @@ export class WebLinkAuthController {
             }
           : {}),
         ...('feedDisplay' in patch ? { feedDisplay: patch.feedDisplay } : {}),
+        ...('font' in patch ? { font: patch.font as Font } : {}),
+        ...('lang' in patch ? { lang: patch.lang as Lang } : {}),
+        ...('conversationLanguage' in patch
+          ? { conversationLanguage: patch.conversationLanguage as ConversationLanguage | null }
+          : {}),
+        ...('dateFormat' in patch ? { dateFormat: patch.dateFormat as DateFormat } : {}),
+        ...('firstDayOfWeek' in patch ? { firstDayOfWeek: patch.firstDayOfWeek as FirstDayOfWeek } : {}),
         ...('timeFormat' in patch
           ? { timeFormat: patch.timeFormat as TimeFormat }
           : {}),
@@ -404,14 +532,31 @@ export class WebLinkAuthController {
     }
     const settings = await this.users.getUserSettings(profile.id);
     if (!settings) throw new GoneException();
+    const access = body.includeAiAccess === true && canEnableDefaultAi === undefined
+      ? await this.subscriptions.getSettingsAccess(profile.id, subscriptionRuntime)
+      : undefined;
     return {
       owner: profile.id,
       profile: account,
+      aiModel: webModel(settings.aiModel),
+      selectableModels,
+      aiAnalysisEnabledByDefault: settings.aiAnalysisEnabledByDefault,
+      checkinAiAnalysisEnabledByDefault: settings.checkinAiAnalysisEnabledByDefault ?? settings.aiAnalysisEnabledByDefault,
+      shortAiReflectionEnabled: settings.shortAiReflectionEnabled,
+      entryMediaAnalysisMode: settings.entryMediaAnalysisMode,
+      ...(canEnableDefaultAi !== undefined ? { canEnableDefaultAi } : {}),
+      ...access,
       themeSelection: settings.themeSelection,
       theme: settings.theme,
+      font: settings.font,
+      lang: settings.lang,
+      conversationLanguage: settings.conversationLanguage ?? null,
       timeFormat: settings.timeFormat,
+      dateFormat: settings.dateFormat,
+      firstDayOfWeek: settings.firstDayOfWeek,
       todayCards: settings.todayCards,
       calendarCards: settings.calendarCards,
+      ...Object.fromEntries([...calendarSwitches, ...calendarRanges].map(key => [key, settings[key]])),
       entriesCards: settings.entriesCards,
       plannerVisibility: settings.plannerVisibility,
       plannerAppearance: settings.plannerAppearance,

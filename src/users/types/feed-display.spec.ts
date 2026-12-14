@@ -2,6 +2,14 @@ import { describe, expect, it } from '@jest/globals';
 import { parseFeedDisplay } from './feed-display';
 
 describe('feed display settings', () => {
+  it.each([
+    ['todayCards', 'moments'],
+    ['calendarCards', 'moments'],
+    ['entriesCards', 'showMoments'],
+  ])('validates the moments switch in %s', (section, field) => {
+    expect(parseFeedDisplay({ section, changes: { [field]: false } }).changes).toEqual({ [field]: false });
+    expect(() => parseFeedDisplay({ section, changes: { [field]: 'false' } })).toThrow();
+  });
   it('accepts distinct calendar day boundaries, including across midnight', () => {
     const parse = (dayPeriod: unknown, section = 'calendarCards') =>
       parseFeedDisplay({ section, changes: { dayPeriod } });

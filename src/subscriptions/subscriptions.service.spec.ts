@@ -22,6 +22,7 @@ import {
 } from './types';
 import { Platform } from 'src/common/types/platform';
 import { buildAdvertisingAccess } from './advertising-access';
+import { buildAdvertisingRollout } from './advertising-rollout';
 import { buildEffectiveAiAccess } from './effective-ai-access';
 
 describe('SubscriptionsService', () => {
@@ -77,6 +78,51 @@ describe('SubscriptionsService', () => {
       delete process.env.ADVERTISING_ENABLED;
     else process.env.ADVERTISING_ENABLED = previousAdvertisingFlag;
     jest.useRealTimers();
+  });
+
+  it('projects the current mode and wallet without store or private metadata', async () => {
+    const wallet = { total: 3000, used: 2000, remaining: 1000, debt: 100, revoked: 0 };
+    const subscription = Object.assign(new UserPlanState(), {
+      basePlanId: SubscriptionBasePlanId.AD_FREE_Y1,
+      name: 'AdFree',
+      billingStatus: SubscriptionBillingStatus.ACTIVE,
+      accessStatus: SubscriptionAccessStatus.LIMITED,
+      currentStoreSubscription: { purchaseToken: 'private-token' },
+      metadata: { internal: 'private-data' },
+    });
+    jest.spyOn(service, 'getCurrentUserSubscription').mockResolvedValueOnce({
+      subscription,
+      purchasedCredits: wallet,
+      aiAccess: buildEffectiveAiAccess(subscription, wallet),
+      advertisingAccess: { status: 'AD_FREE', reason: 'PAID_SUBSCRIPTION', validUntil: null },
+      advertisingRollout: buildAdvertisingRollout(),
+    });
+    const result = await service.getSettingsAccess(167, SubscriptionRuntime.V2);
+    expect(result).toMatchObject({
+      canEnableDefaultAi: true,
+      planSummary: {
+        basePlanId: 'ad-free-y1', advertising: 'AD_FREE',
+        aiSource: 'PURCHASED_CREDITS', purchasedBalance: 900, hasPurchasedHistory: true,
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('private-');
+  });
+
+  it('uses effective access including purchased credits, with the legacy plan fallback', async () => {
+    const current = jest.spyOn(service, 'getCurrentUserSubscription');
+    current.mockResolvedValueOnce({
+      subscription: null, aiAccess: { status: SubscriptionAccessStatus.ACTIVE },
+    } as any);
+    await expect(service.canEnableDefaultAi(167, SubscriptionRuntime.V2)).resolves.toBe(true);
+    current.mockResolvedValueOnce({
+      subscription: { accessStatus: SubscriptionAccessStatus.ACTIVE },
+      aiAccess: { status: SubscriptionAccessStatus.BLOCKED },
+    } as any);
+    await expect(service.canEnableDefaultAi(167, SubscriptionRuntime.V2)).resolves.toBe(false);
+    plansRepository.findOne.mockImplementationOnce(async () => ({ id: 1 }));
+    legacyMapper.toUserPlanStateDraft.mockReturnValueOnce({ accessStatus: SubscriptionAccessStatus.ACTIVE });
+    await expect(service.canEnableDefaultAi(167, SubscriptionRuntime.LEGACY_COMPAT)).resolves.toBe(true);
+    expect(current).toHaveBeenCalledTimes(2);
   });
 
   it('enables rollout only for the explicit server flag without changing entitlement', async () => {

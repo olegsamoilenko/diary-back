@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { SupportService } from './support.service';
 import { SupportController } from './support.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -9,11 +9,11 @@ import { EmailsModule } from 'src/emails/emails.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([SupportMessage]),
-    UsersModule,
+    forwardRef(() => UsersModule),
     EmailsModule,
   ],
   providers: [SupportService],
   controllers: [SupportController],
-  exports: [],
+  exports: [SupportService],
 })
 export class SupportModule {}
