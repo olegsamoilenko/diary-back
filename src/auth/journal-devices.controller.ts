@@ -218,6 +218,35 @@ export class JournalDevicesController {
     return schema?.ready === true;
   }
 
+  @Post('leave')
+  @HttpCode(200)
+  async leave(@Req() req: Actor, @Body() body: Action) {
+    const { id, deviceId } = req.user;
+    await this.sessions.requireMobileSession(id, deviceId);
+    const proof = proofHash(body.proof);
+    await this.db.transaction(async (m) => {
+      await m.getRepository(User).findOneOrFail({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const state = await control(m, id);
+      if (!state || state.primary_device === deviceId)
+        throw new ForbiddenException();
+      // Keep the signed-in profile. Revoke only this installation's journal access.
+      const result = await m.getRepository(UserSession).update(
+        {
+          userId: id,
+          deviceId,
+          pairingKind: 'android',
+          journalProofHash: proof,
+        },
+        { pairingKind: null, journalProofHash: null, journalLabel: null },
+      );
+      if (result.affected !== 1) throw new ForbiddenException();
+    });
+    return { disconnected: true };
+  }
+
   @Post('start-new')
   @HttpCode(200)
   @Throttle({ default: { limit: 8, ttl: 60000 } })

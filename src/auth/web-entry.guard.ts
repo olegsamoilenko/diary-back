@@ -28,6 +28,7 @@ export function webToken(cookie?: string) {
 
 export type WebTurn = {
   analysis?: boolean;
+  checkin?: boolean;
   owner: number;
   content: string;
   entry: string;
@@ -44,6 +45,7 @@ export function validTurn(turn: WebTurn) {
       (k) =>
         ![
           'analysis',
+          'checkin',
           'owner',
           'content',
           'entry',
@@ -52,6 +54,8 @@ export function validTurn(turn: WebTurn) {
           'messages',
         ].includes(k),
     ) ||
+    (turn.checkin !== undefined &&
+      (turn.checkin !== true || turn.analysis !== true)) ||
     !Number.isSafeInteger(turn.owner) ||
     typeof turn.content !== 'string' ||
     !turn.content.trim() ||
@@ -137,9 +141,16 @@ export class WebEntryGuard implements CanActivate {
       deviceId?: string;
       used?: boolean;
     };
-    const turn = ws.getData<WebTurn>();
-    if (session.used || !validTurn(turn) || turn.owner !== session.owner)
-      return false;
+    const turn = ws.getData<WebTurn & { expectedUserId?: number }>();
+    const handler = context.getHandler?.();
+    const periodic =
+      handler && Reflect.getMetadata('webPeriodic', handler) === true;
+    const owner = periodic
+      ? turn?.expectedUserId
+      : validTurn(turn)
+        ? turn.owner
+        : undefined;
+    if (session.used || !owner || owner !== session.owner) return false;
     session.used = true;
     try {
       const { where } = await resolveWebSession(
@@ -148,7 +159,7 @@ export class WebEntryGuard implements CanActivate {
         this.users,
         this.devices,
       );
-      if (where.userId !== turn.owner || where.deviceId !== session.deviceId)
+      if (where.userId !== owner || where.deviceId !== session.deviceId)
         return false;
       const user = await this.users.findById(where.userId);
       if (!user || client.disconnected) return false;

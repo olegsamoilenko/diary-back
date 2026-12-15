@@ -162,6 +162,8 @@ import { ForumActivityController } from './controllers/forum.activity.controller
     ForumActivityService,
   ],
   exports: [
+    ForumTopicsService,
+    ForumCategoriesService,
     ForumCommentsService,
     ForumTopicWatchersService,
     ForumTopicReadStatesService,

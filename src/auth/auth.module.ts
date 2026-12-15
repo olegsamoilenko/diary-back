@@ -29,8 +29,11 @@ import {
 import { AiModule } from 'src/ai/ai.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 
+import { ForumModule } from '../forum/forum.module';
+
 @Module({
   imports: [
+    forwardRef(() => ForumModule),
     JwtModule.registerAsync({
       useFactory: () => {
         const jwtSecret = process.env.JWT_SECRET;

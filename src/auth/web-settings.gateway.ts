@@ -1,4 +1,4 @@
-import { Inject, forwardRef, UseGuards } from '@nestjs/common';
+import { Inject, forwardRef, UseGuards, SetMetadata } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
@@ -12,7 +12,7 @@ import { Repository } from 'typeorm';
 import { Subscription } from 'rxjs';
 import { UsersService } from '../users/users.service';
 import { UserSession } from './entities/user-session.entity';
-import { PlanGuard } from '../ai/guards/plan.guard';
+import { AiCreditCycleId, PlanGuard } from '../ai/guards/plan.guard';
 import { AiGateway } from '../ai/gateway/ai.gateway';
 import { AuthenticatedSocket } from '../ai/types/socket';
 import {
@@ -23,13 +23,18 @@ import {
 } from './web-entry.guard';
 import { resolveWebSession, webModel } from './web-link.controller';
 
+import { ForumTopicsService } from '../forum/services/forum-topics.service';
+import { ForumCategoriesService } from '../forum/services/forum-categories.service';
+import { ForumTopicsSort } from '../forum/types/forum-topics-sort.enum';
+import { ForumShowTopics } from '../forum/types/forum-show-topics.enum';
+
 type SettingsEvents = {
   settings_changed: () => void;
   journal_changed: () => void;
 };
-type SessionData = { owner: number; deviceId: string };
+type SessionData = { owner: number; deviceId: string; loadingForum?: boolean };
 
-// Same Socket.IO server as mobile. Only the guarded text dialog accepts browser input.
+// Same Socket.IO server as mobile. Revalidate the web session before reading topics or sending AI requests.
 @WebSocketGateway({ namespace: '/web-settings' })
 export class WebSettingsGateway {
   constructor(
@@ -39,6 +44,8 @@ export class WebSettingsGateway {
     @InjectRepository(UserSession)
     private readonly devices: Repository<UserSession>,
     private readonly ai: AiGateway,
+    private readonly topics: ForumTopicsService,
+    private readonly categories: ForumCategoriesService,
   ) {}
   private changes?: Subscription;
   afterInit(namespace: Namespace<never, SettingsEvents, never, SessionData>) {
@@ -92,6 +99,17 @@ export class WebSettingsGateway {
     client.emit('settings_changed');
     client.emit('journal_changed');
   }
+  @SubscribeMessage('web_periodic_analysis')
+  @SetMetadata('webPeriodic', true)
+  @AiCreditCycleId('requestId')
+  @UseGuards(WebEntryGuard, PlanGuard)
+  generatePeriod(
+    @MessageBody() data: object,
+    @ConnectedSocket() client: AuthenticatedSocket,
+  ) {
+    return this.ai.handlePeriodicAnalysis(data, client);
+  }
+
   @SubscribeMessage('web_entry_dialog')
   @UseGuards(WebEntryGuard, PlanGuard)
   async continueEntry(
@@ -100,20 +118,113 @@ export class WebSettingsGateway {
   ) {
     const settings = await this.users.getUserSettings(turn.owner);
     if (!settings || client.user?.id !== turn.owner || client.disconnected) {
-      client.emit('ai_stream_dialog_error', { statusMessage: 'unavailable' });
+      client.emit(
+        turn.checkin
+          ? 'ai_stream_checkin_error'
+          : turn.analysis
+            ? 'ai_stream_comment_error'
+            : 'ai_stream_dialog_error',
+        { statusMessage: 'unavailable' },
+      );
       return;
     }
     const data = entryPayload(turn, webModel(settings.aiModel), settings.lang);
     if (turn.analysis) {
-      await this.ai.handleStreamAiComment(
-        {
-          ...data,
-          generateShortReflection: settings.shortAiReflectionEnabled === true,
-        },
-        client,
-      );
+      const request = {
+        ...data,
+        generateShortReflection: settings.shortAiReflectionEnabled === true,
+      };
+      if (turn.checkin) await this.ai.handleStreamAiCheckin(request, client);
+      else await this.ai.handleStreamAiComment(request, client);
     } else {
       await this.ai.handleStreamAiDialog(data, client);
+    }
+  }
+
+  @SubscribeMessage('web_forum_topics')
+  async forumTopics(
+    @MessageBody() input: unknown,
+    @ConnectedSocket()
+    client: Socket<never, SettingsEvents, never, SessionData>,
+  ) {
+    if (!input || typeof input !== 'object' || client.data.loadingForum)
+      return { error: true };
+    const { sort, showTopics, category, page } = input as Record<
+      string,
+      unknown
+    >;
+    if (
+      !Object.values(ForumTopicsSort).includes(sort as ForumTopicsSort) ||
+      !Object.values(ForumShowTopics).includes(showTopics as ForumShowTopics) ||
+      typeof page !== 'number' ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 1000 ||
+      typeof category !== 'string'
+    )
+      return { error: true };
+    client.data.loadingForum = true;
+    try {
+      const { profile, where } = await resolveWebSession(
+        webToken(client.handshake.headers.cookie),
+        this.jwt,
+        this.users,
+        this.devices,
+      );
+      if (
+        profile.id !== client.data.owner ||
+        where.deviceId !== client.data.deviceId ||
+        client.disconnected
+      )
+        return { error: true };
+      const categories = await this.categories.findAllActive();
+      if (category !== 'all' && !categories.some((c) => c.id === category))
+        return { error: true };
+      const result = await this.topics.getTopics({
+        userId: profile.id,
+        sort: sort as ForumTopicsSort,
+        showTopics: showTopics as ForumShowTopics,
+        categories: category === 'all' ? [] : [category],
+        page,
+        limit: 30,
+      });
+      return {
+        categories: categories.map(({ id, title, slug }) => ({
+          id,
+          title,
+          slug,
+        })),
+        hasMore: result.hasMore,
+        items: result.items.map(
+          ({
+            id,
+            title,
+            content,
+            categoryId,
+            createdAt,
+            authorProfile,
+            type,
+            commentsCount,
+            likesCount,
+            isUnread,
+          }) => ({
+            id,
+            title,
+            content,
+            categoryId,
+            createdAt,
+            username: authorProfile?.username,
+            type,
+            commentsCount,
+            likesCount,
+            isUnread,
+          }),
+        ),
+      };
+    } catch {
+      return { error: true };
+    } finally {
+      client.data.loadingForum = false;
     }
   }
 
