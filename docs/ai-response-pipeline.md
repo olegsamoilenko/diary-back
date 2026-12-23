@@ -799,3 +799,21 @@ Updated clients advertise both plannerChangesSupported and plannerChatActions. T
 ## Structured journal planner actions — 12 November 2026
 
 For short/full entry and check-in responses with chat planner actions enabled, the JSON contract requires `plannerAction` (`none`, `create`, or `change`). The backend binds an action to one fresh receipt key in both response fields. Only ordinary reflections stream their two-version content; actions reach the app on finalization. A complete response without a valid discriminator is rejected. An action classification routes the request to Luna and does not authorize a write: the executor still checks the current user request, target and saved items. Plain-text and legacy client contracts retain their existing markers.
+
+## My Journey — 19 December 2026
+
+The shared prompt budget is 3,000 o200k tokens including provider instructions. After technical compaction the largest of 72 budget cases is 2,959. Preserve the psychology baseline and practical guidance verbatim. The 33-token Journey instruction is a measured candidate only. Keep actual Journey data in compact user context outside the stable instructions. Include NEW only for a newly eligible milestone. Context still counts toward total input and provider usage. Delivery, acknowledgment and duplicate suppression across devices remain pending.
+
+### My Journey in journal replies (2026-12-19)
+
+Android and web freeze compact [MY_JOURNEY] evidence in entryResponseContext v1. The shared formatter is exported by diary-front/scripts/export-journey.cjs. Entry and check-in follow-ups reuse the snapshot until a gap over 30 minutes or clock reversal. Web retains the previous evidence when refreshing the source and Journey. It does not run native semantic retrieval or commitment rebudgeting. Web accepts bounded text evidence only as user data. Deploy the compatible web-entry guard before the web client.
+
+AiService removes [JOURNEY_EVENT] before constructing cached history. One same-day candidate takes priority (level, then stamp, then seal). Only initial analysis may append NEW to the final user message. Redis reserves per user and milestone for ten minutes, releases on failure and extends to three days on successful generation. This records offering the opportunity to the model, not proof it congratulated the user. Missing Redis suppresses the cue. No provider cache hit is assumed.
+
+## Earned seal reflections (20 December 2026)
+
+Android and web select a separate journal task with a structured `[SEAL_REFLECTION_V1]` evidence message in the normal entry or dialog request. Keep the common psychologist instructions, language, output schema and accounting pipeline. The seal description and benefit are app-authored hypotheses. The actual outcome comes from the answers and available evidence. The task must explain a plausible mechanism, uncertainty and concrete next steps. Do not congratulate again.
+
+The canonical client selector is diary-front/utils/journey/sealEvidence.ts, exported to nemory-web via scripts/export-journey.cjs. Resolve the earned date and sources locally, reserve the award block first and exclude its entry IDs from additional retrieval. Missing sources and over-budget whole entities are marked explicitly. Source rows reflect their state when the context was built. No historical text versions are inferred. The current reflection is the source message. Freeze evidence inside entryResponseContext v1 in the encrypted document. Reuse until more than 30 minutes of inactivity. On a new analysis or expired context rebuild rather than copying old evidence.
+
+Web uses web_seal_query on the authenticated settings socket with PlanGuard and the existing embedding batch service. Rank available synced vectors locally. Missing web vectors fall back to recent records. Android keeps ranked capsule retrieval and native planning context. The frozen evidence travels between devices. Fresh web and Android selections need not be identical. Roll out the compatible backend before web. Verify live cross-device continuation and actual response quality on dev before release.

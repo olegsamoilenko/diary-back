@@ -92,6 +92,37 @@ const base = {
   isFirstEntry: false,
 };
 describe('reviewed journal prompts', () => {
+  it('uses separate practice tasks and preserves the shared dialogue prefix', () => {
+    for (const practiceMode of ['stage','reflection'] as const) {
+      const params = {...base, practiceMode, generateShortReflection:true,contextProtocol:'memory_capsules_v2' as const};
+      const first = buildResponseSystemPromptParts({...params,mode:practiceMode==='stage'?'checkin':'entry'});
+      const next = buildResponseSystemPromptParts({...params,mode:practiceMode==='stage'?'checkin_dialog':'dialog'});
+      expect(first.dynamicSuffix).toContain('psychological mechanism');
+      expect(first.dynamicSuffix).toContain(practiceMode==='stage'?'small experiment':'initial intention');
+      expect(first.dynamicSuffix).toContain('fullText');
+      expect(next.dynamicSuffix).toContain('Do not restart the exercise');
+      expect(next.stablePrefix).toBe(first.stablePrefix);
+    }
+  });
+
+  it('isolates seal psychology and action guidance while preserving the response contract', () => {
+    const params = {...base, sealReflection:true, generateShortReflection:true};
+    const task = (mode:'entry'|'dialog'|'checkin') => buildResponseSystemPromptParts({...params,mode}).dynamicSuffix;
+    expect(task('entry')).toContain('RESPONSE TO A SEAL REFLECTION');
+    expect(task('entry')).toContain('psychological mechanism');
+    expect(task('entry')).toContain('observable outcome');
+    expect(task('entry')).toContain('not user beliefs');
+    expect(task('entry')).toContain('fullText');
+    expect(task('dialog')).toContain('Do not reissue');
+    for (const mode of ['entry', 'dialog'] as const) {
+      expect(task(mode)).toContain('levels=points+active days');
+      expect(task(mode)).toContain('stamps=achievement tiers');
+      expect(task(mode)).toContain('badges=completed challenges');
+    }
+    expect(task('checkin')).not.toContain('SEAL REFLECTION');
+    expect(buildResponseSystemPromptParts({...base,mode:'entry',generateShortReflection:true}).dynamicSuffix).not.toContain('SEAL REFLECTION');
+  });
+
   it.each(['entry', 'checkin'] as const)(
     'uses one action contract in the structured %s response',
     (mode) => {

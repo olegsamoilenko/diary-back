@@ -36,6 +36,33 @@ type NemoryReminderPushParams = {
 export class PushNotificationsService {
   private expo = new Expo();
 
+  async sendJournalWake(userId: number) {
+    const rows = await this.userPushTokenRepo.find({
+      where: {
+        userId,
+        isActive: true,
+        platform: 'android',
+        scope: 'app-journey',
+      },
+      select: { token: true },
+    });
+    const messages = [...new Set(rows.map(({ token }) => token))]
+      .filter((token) => Expo.isExpoPushToken(token))
+      .map((to) => ({
+        to,
+        data: { type: 'journal_changed' },
+        priority: 'normal' as const,
+        ttl: 3600,
+        collapseId: 'journal_changed',
+      }));
+    if (!messages.length) return;
+    for (const chunk of this.expo.chunkPushNotifications(messages)) {
+      const tickets = await this.expo.sendPushNotificationsAsync(chunk);
+      if (tickets.some((ticket) => ticket.status === 'error'))
+        throw new Error('Journal wake rejected');
+    }
+  }
+
   constructor(
     @InjectRepository(UserPushToken)
     private readonly userPushTokenRepo: Repository<UserPushToken>,
@@ -65,6 +92,7 @@ export class PushNotificationsService {
     );
   }
   async sendForumNewCommentPush(params: {
+    reply?: boolean;
     tokens: string[];
     topicId: string;
     commentId: string;
@@ -81,6 +109,7 @@ export class PushNotificationsService {
         body: params.body,
         data: {
           type: 'forum_new_comment',
+          reply: params.reply === true,
           topicId: params.topicId,
           commentId: params.commentId,
         },

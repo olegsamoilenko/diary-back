@@ -5,6 +5,7 @@ export const VISIT_PAGES = [
   'goals',
   'conversations',
   'progress',
+  'my-journey',
   'community',
   'images',
   'settings',

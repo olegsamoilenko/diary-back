@@ -1,3 +1,4 @@
+import { profileDevices } from './device-usage';
 import {
   BadRequestException,
   Injectable,
@@ -193,6 +194,7 @@ export class AdminUserProfileService {
       throw new NotFoundException('Користувача не знайдено.');
     }
     return {
+      devices: await profileDevices(this.dataSource.manager, id),
       summary: sanitizeProfileData(users[0]),
       profile: profile.rows[0],
       datasets: datasets.map(([key, label]) => ({ key, label })),

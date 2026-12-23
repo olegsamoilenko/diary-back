@@ -64,6 +64,15 @@ export class UserSession {
   @Column({ type: 'varchar', length: 64, nullable: true })
   ip: string | null;
 
+  @Column({ type: 'varchar', length: 12, nullable: true })
+  deviceType: 'phone' | 'tablet' | 'web' | 'android' | null;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  deviceModel: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lastOpenedAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

@@ -1,3 +1,4 @@
+import { PushNotificationsService } from '../push-notifications/push-notifications.service';
 import {
   Injectable,
   Logger,
@@ -25,7 +26,24 @@ export class JournalNotificationsService
   private delay = 1000;
   private readonly logger = new Logger(JournalNotificationsService.name);
 
-  constructor(private readonly users: UsersService) {}
+  private readonly wakes = new Map<number, NodeJS.Timeout>();
+  constructor(
+    private readonly users: UsersService,
+    private readonly push: PushNotificationsService,
+  ) {}
+
+  private queueWake(owner: number) {
+    if (this.closed || this.wakes.has(owner)) return;
+    this.wakes.set(
+      owner,
+      setTimeout(() => {
+        this.wakes.delete(owner);
+        void this.push
+          .sendJournalWake(owner)
+          .catch(() => this.logger.warn('Could not send journal wake'));
+      }, 2500),
+    );
+  }
 
   onModuleInit() {
     void this.listen();
@@ -64,8 +82,10 @@ export class JournalNotificationsService
         )
           return;
         const owner = Number(event.payload);
-        if (Number.isSafeInteger(owner) && owner > 0)
+        if (Number.isSafeInteger(owner) && owner > 0) {
           this.users.journalChanged.next(owner);
+          this.queueWake(owner);
+        }
       },
     );
     try {
@@ -83,6 +103,8 @@ export class JournalNotificationsService
   async onModuleDestroy() {
     this.closed = true;
     clearTimeout(this.retry);
+    for (const timer of this.wakes.values()) clearTimeout(timer);
+    this.wakes.clear();
     const client = this.current;
     this.current = undefined;
     await client?.end().catch(() => {});

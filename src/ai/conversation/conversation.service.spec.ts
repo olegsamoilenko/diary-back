@@ -139,7 +139,7 @@ describe('standalone conversation provider lifecycle', () => {
       const { messages } = f.ai.executeResponse.mock
         .calls[0][0] as AiResponseRequest;
       const system = messages[0].content;
-      expect(system.includes('the app resolves targets locally')).toBe(enabled);
+      expect(system.includes('app resolves targets locally')).toBe(enabled);
       expect(
         system.includes(
           'Missing type: ask only which type and wait, no marker',

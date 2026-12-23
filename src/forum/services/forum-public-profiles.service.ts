@@ -215,6 +215,10 @@ export class ForumPublicProfilesService {
     });
     if (!user) throw new NotFoundException('SYSTEM_USER_NOT_FOUND');
 
+    return this.saveValidatedAvatar(userId, file);
+  }
+
+  async saveValidatedAvatar(userId: number, file: Express.Multer.File) {
     // The controller validates the raster signature before any disk write.
     // Use a safe extension, never the supplied filename.
     const extension = {

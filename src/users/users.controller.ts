@@ -57,6 +57,16 @@ export class UsersController {
   ) {}
 
   @UseGuards(AuthGuard('jwt'))
+  @Post('device-open')
+  async deviceOpen(
+    @ActiveUserData() user: ActiveUserDataT,
+    @Body() info: { type?: unknown; model?: unknown },
+  ) {
+    await this.usersService.recordAndroidOpen(user.id, user.deviceId, info);
+    return { ok: true };
+  }
+
+  @UseGuards(AuthGuard('jwt'))
   @Post('me')
   async getMe(
     @ActiveUserData() user: ActiveUserDataT,

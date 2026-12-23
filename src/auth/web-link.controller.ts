@@ -1,3 +1,6 @@
+import { WebInvite } from './web-invite.entity';
+import { openInvite, InviteLogin } from './web-invites';
+import { recordDeviceOpen } from '../users/device-usage';
 import {
   BadRequestException,
   Body,
@@ -73,6 +76,7 @@ type Approval = {
 type WebSession = {
   subject: UserAccessClaims;
   deviceId: string;
+  inviteId?: number;
   pairedAsGuest?: boolean;
 };
 
@@ -81,6 +85,7 @@ export async function resolveWebSession(
   jwt: JwtService,
   users: UsersService,
   devices: Repository<UserSession>,
+  allowReadOnly = false,
 ) {
   if (typeof token !== 'string' || token.length > 4096)
     throw new UnauthorizedException();
@@ -105,6 +110,9 @@ export async function resolveWebSession(
     process.env.JWT_SECRET ?? '',
   );
   const where = { userId: user.id, deviceId: session.deviceId };
+  const invite = session.inviteId ? await devices.manager.findOneBy(WebInvite, {id:session.inviteId,userId:user.id}) : null;
+  if (session.inviteId && (!invite?.expiresAt || invite.revokedAt)) throw new UnauthorizedException();
+  if (invite?.expiresAt && +invite.expiresAt <= Date.now() && !allowReadOnly) throw new ForbiddenException();
   const state = await control(devices.manager, user.id);
   if (!(await devices.exist({ where: { ...where, pairingKind: 'web' } }))) {
     // A pre-registry browser may finish its existing session until the diary gains a primary.
@@ -114,7 +122,7 @@ export async function resolveWebSession(
   return {
     where,
     state,
-    profile: { id: user.id, name: user.name },
+    profile: { id: user.id, name: user.name, ...(invite ? { inviteExpires: invite.expiresAt!.toISOString(), readOnly:+invite.expiresAt!<=Date.now() } : {}) },
     subscriptionRuntime: user.subscriptionRuntime,
     account: { ...accountProfile(user), uuid: user.uuid, canEditName: true },
   };
@@ -355,8 +363,21 @@ export class WebLinkAuthController {
     };
   }
 
-  private async resolve(token: unknown) {
-    return resolveWebSession(token, this.jwt, this.users, this.devices);
+  @Post('internal/web-link/invite')
+  @Throttle({default:{limit:30,ttl:60000}})
+  @UseGuards(WebLinkInternalGuard)
+  @HttpCode(200)
+  async invite(@Body() input: InviteLogin) {
+    return this.devices.manager.transaction(async manager=>{
+      const {user,deviceId,invite}=await openInvite(manager,input);
+      const token=await this.jwt.signAsync({subject:userAccessClaims(user,process.env.JWT_SECRET??''),deviceId,inviteId:invite.id},
+        {algorithm:'HS256',audience:sessionAudience,expiresIn:'30d'});
+      return {token,envelope:invite.envelope,profile:{id:user.id,name:user.name,inviteExpires:invite.expiresAt,credits:invite.credits,tier:invite.tier,readOnly:+invite.expiresAt!<=Date.now()}};
+    });
+  }
+
+  private async resolve(token: unknown, allowReadOnly=false) {
+    return resolveWebSession(token, this.jwt, this.users, this.devices, allowReadOnly);
   }
 
   @Post('internal/web-link/support')
@@ -683,9 +704,18 @@ export class WebLinkAuthController {
       token?: string;
       generations?: boolean;
       profileOnly?: boolean;
+      archiveRead?: boolean;
     },
   ) {
-    const { profile, state } = await this.resolve(body?.token);
+    const { profile, state, where } = await this.resolve(body?.token,body?.profileOnly===true||body?.archiveRead===true);
+    if (body.profileOnly === true)
+      await recordDeviceOpen(
+        this.devices.manager,
+        profile.id,
+        where.deviceId,
+        'web',
+        null,
+      ).catch(() => {});
     const scope = journalStorageScope(
       profile.id,
       state,
@@ -703,7 +733,7 @@ export class WebLinkAuthController {
   @UseGuards(WebLinkInternalGuard)
   @HttpCode(200)
   async logout(@Body() body: { token?: string }) {
-    const { where } = await this.resolve(body?.token);
+    const { where } = await this.resolve(body?.token,true);
     await this.devices.delete(where);
     this.sessions.journalDevicesChanged.next(where.userId);
     return { disconnected: true };

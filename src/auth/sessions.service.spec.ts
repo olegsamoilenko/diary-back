@@ -19,6 +19,9 @@ describe('SessionsService refresh rotation', () => {
   const session = {
     id: 7,
     pairingKind: null,
+    deviceType: null,
+    deviceModel: null,
+    lastOpenedAt: null,
     journalProofHash: null,
     journalLabel: null,
     user,

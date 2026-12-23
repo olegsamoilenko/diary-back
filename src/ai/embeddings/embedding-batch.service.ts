@@ -27,6 +27,7 @@ export type EmbeddingBatchResponse = {
 
 type EmbeddingJob = {
   indexingOnly?: boolean;
+  planCoversIndex?: boolean;
   userId: number;
   model: AiModel;
   texts: string[];
@@ -100,6 +101,7 @@ export class EmbeddingBatchService {
 
   async generate(params: {
     indexingOnly?: boolean;
+    planCoversIndex?: boolean;
     userId: number;
     texts: string[];
     modelOverride?: string;
@@ -138,6 +140,10 @@ export class EmbeddingBatchService {
 
     const promise = this.getCachedOrEnqueue({
       indexingOnly: params.indexingOnly,
+      planCoversIndex:
+        params.indexingOnly === true &&
+        texts.length === 1 &&
+        params.planCoversIndex === true,
       userId: params.userId,
       model,
       texts,
@@ -207,7 +213,7 @@ export class EmbeddingBatchService {
 
     this.checkUserRateLimit(params.userId);
 
-    if (params.indexingOnly) {
+    if (params.indexingOnly && !params.planCoversIndex) {
       const cost = tokensToCredits(
         params.model,
         this.countTokens(params.model, params.texts),
@@ -354,20 +360,23 @@ export class EmbeddingBatchService {
         8,
         async ({ job, result, localTextTokenCounts }) => {
           try {
-            const usageWriteStartedAt = Date.now();
-            await this.subscriptionUsageService.recordAiUsage(
-              job.userId,
-              model,
-              result.tokens,
-              0,
-              0,
-              0,
-              job.timingTraceId,
-            );
-            this.logTiming(job, 'EMBEDDING_SUBSCRIPTION_USAGE_WRITTEN', {
-              phaseDurationMs: Date.now() - usageWriteStartedAt,
-              tokens: result.tokens,
-            });
+            // Keep provider usage history below, but never create a wallet debt for a covered index.
+            if (!job.planCoversIndex) {
+              const usageWriteStartedAt = Date.now();
+              await this.subscriptionUsageService.recordAiUsage(
+                job.userId,
+                model,
+                result.tokens,
+                0,
+                0,
+                0,
+                job.timingTraceId,
+              );
+              this.logTiming(job, 'EMBEDDING_SUBSCRIPTION_USAGE_WRITTEN', {
+                phaseDurationMs: Date.now() - usageWriteStartedAt,
+                tokens: result.tokens,
+              });
+            }
             const tokenHistoryStartedAt = Date.now();
             let historyPersisted = false;
             try {
@@ -614,7 +623,9 @@ export class EmbeddingBatchService {
   ) {
     if (!job.timingTraceId) return;
     const rates = getModelPriceCredits(job.model);
-    const charged = tokensToCredits(job.model, tokens, 0);
+    const charged = job.planCoversIndex
+      ? 0
+      : tokensToCredits(job.model, tokens, 0).inputUsedCredits;
     const partsTokens = localTextTokenCounts.reduce(
       (sum, value) => sum + value,
       0,
@@ -676,9 +687,9 @@ export class EmbeddingBatchService {
         output: 0,
       },
       chargedCredits: {
-        input: charged.inputUsedCredits,
+        input: charged,
         output: 0,
-        total: charged.inputUsedCredits,
+        total: charged,
       },
       promptAccounting,
     });

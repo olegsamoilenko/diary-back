@@ -93,6 +93,19 @@ describe('personal reply pushes', () => {
       ),
     ).toBe(true);
   });
+  it('routes replies and comments to web watchers even without Expo tokens', async () => {
+    const x = setup();
+    x.tokens.find.mockResolvedValue([]);
+    const deliveries = await x.service.sendNewCommentPushNotifications({
+      ...x.params, replyToCommentId: 'direct',
+    });
+    expect(deliveries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ userId: 2, reply: true, commentId: 'new' }),
+      expect.objectContaining({ userId: 3, reply: false, commentId: 'new' }),
+    ]));
+    expect(deliveries).toHaveLength(2);
+    expect(x.send).not.toHaveBeenCalled();
+  });
   it('honors muted/unwatched recipients rather than overriding their preferences', async () => {
     const x = setup();
     x.watchers.find.mockResolvedValue([]);

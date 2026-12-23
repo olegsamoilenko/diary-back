@@ -1,3 +1,5 @@
+import type Redis from 'ioredis';
+import { reserveJourneyEvent } from './utils/journey-context';
 import {
   chatChangeCapsuleFields,
   chatChangeInstructions,
@@ -574,6 +576,8 @@ export class AiService {
   private readonly aiPromptUsageCycles = new Map<string, AiPromptUsageCycle>();
   private promptDebugSnapshotWriteQueue: Promise<void> = Promise.resolve();
 
+  @Optional() @Inject('REDIS') private readonly journeyRedis?: Redis;
+
   constructor(
     @InjectRepository(AiModelAnswerReview)
     private aiModelAnswerReviewRepository: Repository<AiModelAnswerReview>,
@@ -890,7 +894,14 @@ export class AiService {
       mode,
     );
     signal?.throwIfAborted();
+    const practiceMode = mode === 'checkin' || mode === 'checkin_dialog' ? 'stage' : 'reflection';
+    const practiceMessage = prompt.find(m => m.role === 'user' &&
+      m.content.startsWith('[PRACTICE_V1] {"mode":"' + practiceMode + '",'));
+    const sealReflection = !practiceMessage && (mode === 'entry' || mode === 'dialog') &&
+      prompt.some(m => m.content.startsWith('[SEAL_REFLECTION_V1] {'));
     const systemPromptParams = {
+      sealReflection,
+      practiceMode: practiceMessage ? practiceMode as 'stage' | 'reflection' : undefined,
       visibleResponseTokens: visibleTokens,
       imageGeneration: imageGenerationSupported && imageGenerationEnabled(),
       imageReferences: imageReferencesSupported,
@@ -912,7 +923,7 @@ export class AiService {
       languageBlock: this.buildLanguageBlock(
         user.settings.conversationLanguage,
       ),
-      isFirstEntry,
+      isFirstEntry: !practiceMessage && !sealReflection && isFirstEntry,
       generateShortReflection,
     };
     markBackendAiTiming(this.logger, timing, 'system_prompt_build_start');
@@ -927,6 +938,18 @@ export class AiService {
       characters: systemMsg.content.length,
     });
 
+    if (practiceMessage) {
+      prompt = [practiceMessage, ...prompt.filter(m => m !== practiceMessage)];
+    } else if (sealReflection) {
+      const primary = prompt.find(m => m.content.startsWith('[SEAL_REFLECTION_V1] {'))!;
+      prompt = [primary, ...prompt.filter(m => m !== primary)];
+    }
+    const journey = prompt.some((m) => m.content.startsWith('[MY_JOURNEY] '));
+    const eventMarker = prompt.find((m) =>
+      m.content.startsWith('[JOURNEY_EVENT] '),
+    );
+    if (eventMarker)
+      prompt = prompt.filter((m) => !m.content.startsWith('[JOURNEY_EVENT] '));
     const promptMessageParts: Array<{
       label: string;
       message: OpenAiMessage;
@@ -1132,6 +1155,23 @@ export class AiService {
             : 'current_entry_text',
       message: lastMessage,
     });
+    const receipt =
+      !practiceMessage && !sealReflection && journey && (mode === 'entry' || mode === 'checkin') && !isFirstEntry
+        ? await reserveJourneyEvent(
+            this.journeyRedis,
+            userId,
+            eventMarker?.content,
+            timeContext.timeZone,
+          )
+        : undefined;
+    if (receipt) {
+      const kind = receipt.event.startsWith('level.')
+        ? 'user level'
+        : receipt.event.includes('.')
+          ? 'achievement tier, not a user level'
+          : 'badge';
+      lastMessage.content += '\n[NEW My Journey milestone] ' + receipt.event + ' (' + kind + '). Congratulate only for this event if appropriate. Quote the exact title from MY_JOURNEY unchanged.';
+    }
     const promptAccountingParts =
       this.buildResponsePromptAccountingParts(promptMessageParts);
     const promptAccountingMessages = messages.map((message) => message.content);
@@ -1620,158 +1660,168 @@ export class AiService {
 
     const structured =
       (mode === 'entry' || mode === 'checkin') && generateShortReflection;
-    const generated = await this.executeResponse({
-      userId,
-      model: aiModel,
-      mode,
-      messages,
-      responseLanguageBlock: systemPromptParams.languageBlock,
-      response: {
-        format: structured ? 'json' : 'text',
-        stream: !structured || streamStructuredResponse,
-        textField: structured ? 'shortText' : undefined,
-      },
-      onToken,
-      cache: {
-        key: promptCacheKey,
-        openAiPrefix: systemPromptParts.stablePrefix,
-        anthropicPrefix: shouldCachePrompt
-          ? systemPromptParts.stablePrefix
-          : undefined,
-        messageIndexes: promptCacheMessageIndexes,
-      },
-      timing,
-      runtime: {
-        signal,
-        outputLimit: visibleTokens + (structured ? 600 : 0),
-        plannerReview:
-          !!plannerChangesSupported &&
-          plannerCreationSupported &&
-          plannerCreationVersion === 2,
-        structuredPlannerAction:
-          usesStructuredPlannerAction(systemPromptParams),
-        outputPurpose: 'tier_response',
-        webSearchSupported: webSearchSupported === true,
-      },
-      accounting: {
-        traceId: timing?.traceId,
-        operation: `generate_${mode}_response`,
-        promptParts: promptAccountingParts,
-        promptMessages: promptAccountingMessages,
-        cycleComplete:
-          (mode === 'dialog' || mode === 'checkin_dialog') &&
-          contextProtocol !== 'memory_capsules_v2',
-      },
-    });
-    const {
-      fullText,
-      inputTokens,
-      cachedInputTokens,
-      cacheWriteInputTokens,
-      outputTokens,
-      finishReason,
-      estimated,
-    } = generated;
-    const result = structured
-      ? this.parseShortFullReflection(
-          fullText,
-          finishReason === 'length' || finishReason === 'max_tokens',
-        )
-      : { content: fullText, fullText, tags: [] };
-
-    let responseUsage: GenerateCommentResult['usage'];
-    if (inputTokens != null && outputTokens != null) {
-      const actualCredits = tokensToCredits(
-        aiModel,
+    try {
+      const generated = await this.executeResponse({
+        userId,
+        model: aiModel,
+        mode,
+        messages,
+        responseLanguageBlock: systemPromptParams.languageBlock,
+        response: {
+          format: structured ? 'json' : 'text',
+          stream: !structured || streamStructuredResponse,
+          textField: structured ? 'shortText' : undefined,
+        },
+        onToken,
+        cache: {
+          key: promptCacheKey,
+          openAiPrefix: systemPromptParts.stablePrefix,
+          anthropicPrefix: shouldCachePrompt
+            ? systemPromptParts.stablePrefix
+            : undefined,
+          messageIndexes: promptCacheMessageIndexes,
+        },
+        timing,
+        runtime: {
+          signal,
+          outputLimit: visibleTokens + (structured ? 600 : 0),
+          plannerReview:
+            !!plannerChangesSupported &&
+            plannerCreationSupported &&
+            plannerCreationVersion === 2,
+          structuredPlannerAction:
+            usesStructuredPlannerAction(systemPromptParams),
+          outputPurpose: 'tier_response',
+          webSearchSupported: webSearchSupported === true,
+        },
+        accounting: {
+          traceId: timing?.traceId,
+          operation: `generate_${mode}_response`,
+          promptParts: promptAccountingParts,
+          promptMessages: promptAccountingMessages,
+          cycleComplete:
+            (mode === 'dialog' || mode === 'checkin_dialog') &&
+            contextProtocol !== 'memory_capsules_v2',
+        },
+      });
+      const {
+        fullText,
         inputTokens,
-        outputTokens,
         cachedInputTokens,
         cacheWriteInputTokens,
-      );
-      responseUsage = {
-        model: spec.providerModelId,
-        ...(generated.mediaPreparationCredits
-          ? { mediaPreparationCredits: generated.mediaPreparationCredits }
-          : {}),
-        ...(generated.webSearchPreparationCredits
-          ? {
-              webSearchPreparationCredits:
-                generated.webSearchPreparationCredits,
-            }
-          : {}),
+        outputTokens,
+        finishReason,
         estimated,
-        finishReason: finishReason ?? null,
-        tokensFromProvider: {
-          inputTotal: inputTokens,
-          standardInput: Math.max(
+      } = generated;
+      const result = structured
+        ? this.parseShortFullReflection(
+            fullText,
+            finishReason === 'length' || finishReason === 'max_tokens',
+          )
+        : { content: fullText, fullText, tags: [] };
+
+      let responseUsage: GenerateCommentResult['usage'];
+      if (inputTokens != null && outputTokens != null) {
+        const actualCredits = tokensToCredits(
+          aiModel,
+          inputTokens,
+          outputTokens,
+          cachedInputTokens,
+          cacheWriteInputTokens,
+        );
+        responseUsage = {
+          model: spec.providerModelId,
+          ...(generated.mediaPreparationCredits
+            ? { mediaPreparationCredits: generated.mediaPreparationCredits }
+            : {}),
+          ...(generated.webSearchPreparationCredits
+            ? {
+                webSearchPreparationCredits:
+                  generated.webSearchPreparationCredits,
+              }
+            : {}),
+          estimated,
+          finishReason: finishReason ?? null,
+          tokensFromProvider: {
+            inputTotal: inputTokens,
+            standardInput: Math.max(
+              0,
+              inputTokens - cachedInputTokens - cacheWriteInputTokens,
+            ),
+            cacheReadInput: cachedInputTokens,
+            cacheWriteInput: cacheWriteInputTokens,
+            output: outputTokens,
+            total: inputTokens + outputTokens,
+          },
+          chargedCredits: {
+            input: actualCredits.inputUsedCredits,
+            output: actualCredits.outputUsedCredits,
+            total:
+              actualCredits.inputUsedCredits +
+              actualCredits.outputUsedCredits +
+              (generated.webSearchPreparationCredits ?? 0),
+          },
+        };
+        schedulePromptDebugOutput({
+          promptTokens: inputTokens,
+          providerReportedCachedPromptTokens: cachedInputTokens,
+          providerReportedCacheWritePromptTokens: cacheWriteInputTokens,
+          cachePricingSource:
+            cachedInputTokens > 0 || cacheWriteInputTokens > 0 || !estimated
+              ? 'provider_usage'
+              : 'estimated_standard_input',
+          standardPromptTokens: Math.max(
             0,
             inputTokens - cachedInputTokens - cacheWriteInputTokens,
           ),
-          cacheReadInput: cachedInputTokens,
-          cacheWriteInput: cacheWriteInputTokens,
-          output: outputTokens,
-          total: inputTokens + outputTokens,
-        },
-        chargedCredits: {
-          input: actualCredits.inputUsedCredits,
-          output: actualCredits.outputUsedCredits,
-          total:
-            actualCredits.inputUsedCredits +
-            actualCredits.outputUsedCredits +
-            (generated.webSearchPreparationCredits ?? 0),
-        },
+          cachedPromptTokens: cachedInputTokens,
+          cacheWritePromptTokens: cacheWriteInputTokens,
+          completionTokens: outputTokens,
+          promptCredits: actualCredits.inputUsedCredits,
+          completionCredits: actualCredits.outputUsedCredits,
+          totalCredits:
+            actualCredits.inputUsedCredits + actualCredits.outputUsedCredits,
+          estimated,
+          ...(finishReason ? { finishReason } : {}),
+        });
+      } else {
+        schedulePromptDebugOutput();
+      }
+
+      if (
+        timing?.traceId &&
+        (mode === 'entry' || mode === 'checkin') &&
+        result
+      ) {
+        logServerMemoryReview({
+          step: 3,
+          title: 'ВІДПОВІДЬ МОДЕЛІ',
+          sourceType: mode,
+          traceId: timing.traceId,
+          userId,
+          sections: [
+            {
+              label: 'КОРОТКА ВІДПОВІДЬ',
+              value: result.shortText ?? '',
+            },
+            {
+              label: 'ПОВНА ВІДПОВІДЬ',
+              value: result.fullText ?? result.content ?? fullText,
+            },
+          ],
+        });
+      }
+
+      markBackendAiTiming(this.logger, timing, 'service_done');
+      await receipt?.finish(Boolean(fullText.trim()));
+      return {
+        ...(result ?? { content: fullText, fullText, tags: [] }),
+        ...(responseUsage ? { usage: responseUsage } : {}),
       };
-      schedulePromptDebugOutput({
-        promptTokens: inputTokens,
-        providerReportedCachedPromptTokens: cachedInputTokens,
-        providerReportedCacheWritePromptTokens: cacheWriteInputTokens,
-        cachePricingSource:
-          cachedInputTokens > 0 || cacheWriteInputTokens > 0 || !estimated
-            ? 'provider_usage'
-            : 'estimated_standard_input',
-        standardPromptTokens: Math.max(
-          0,
-          inputTokens - cachedInputTokens - cacheWriteInputTokens,
-        ),
-        cachedPromptTokens: cachedInputTokens,
-        cacheWritePromptTokens: cacheWriteInputTokens,
-        completionTokens: outputTokens,
-        promptCredits: actualCredits.inputUsedCredits,
-        completionCredits: actualCredits.outputUsedCredits,
-        totalCredits:
-          actualCredits.inputUsedCredits + actualCredits.outputUsedCredits,
-        estimated,
-        ...(finishReason ? { finishReason } : {}),
-      });
-    } else {
-      schedulePromptDebugOutput();
+    } catch (error) {
+      await receipt?.finish(false);
+      throw error;
     }
-
-    if (timing?.traceId && (mode === 'entry' || mode === 'checkin') && result) {
-      logServerMemoryReview({
-        step: 3,
-        title: 'ВІДПОВІДЬ МОДЕЛІ',
-        sourceType: mode,
-        traceId: timing.traceId,
-        userId,
-        sections: [
-          {
-            label: 'КОРОТКА ВІДПОВІДЬ',
-            value: result.shortText ?? '',
-          },
-          {
-            label: 'ПОВНА ВІДПОВІДЬ',
-            value: result.fullText ?? result.content ?? fullText,
-          },
-        ],
-      });
-    }
-
-    markBackendAiTiming(this.logger, timing, 'service_done');
-    return {
-      ...(result ?? { content: fullText, fullText, tags: [] }),
-      ...(responseUsage ? { usage: responseUsage } : {}),
-    };
   }
 
   private getResponseTokenType(mode: AiContentMode): TokenType {
@@ -7978,6 +8028,11 @@ NEMORY RESPONSE:
         historyPersisted: true,
       },
     };
+  }
+
+  async sealMemoryBudget(userId: number) {
+    const plan = await this.subscriptionUsageService.getEffectiveAiBasePlanId(userId);
+    return plan === 'pro-m1' ? 12000 : plan === 'base-m1' ? 9000 : 6000;
   }
 
   private countIndividualStringTokens(

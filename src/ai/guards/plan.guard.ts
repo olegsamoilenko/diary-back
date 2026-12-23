@@ -22,6 +22,7 @@ import {
   SubscriptionRuntime,
 } from 'src/subscriptions/types';
 import { MINIMUM_AI_REQUEST_CREDITS } from 'src/subscriptions/effective-ai-access';
+import { canStoreSubscriptionGrantAccess } from 'src/subscriptions/store-subscription-access';
 import { AiCreditCycleService } from 'src/subscriptions/ai-credit-cycle.service';
 
 const AI_CREDIT_CYCLE_ID_FIELD = 'ai:credit-cycle-id-field';
@@ -32,6 +33,47 @@ export const EmbeddingIndexRoute = () =>
 /** Use a domain request ID as the existing credit-cycle ID on explicitly marked routes. */
 export const AiCreditCycleId = (field: string) =>
   SetMetadata(AI_CREDIT_CYCLE_ID_FIELD, field);
+
+// Admission belongs to this authenticated request or socket message, never to the request body or a credit cycle.
+const coveredIndexes = new WeakSet<object>();
+export function isCoveredJournalIndex(request: object) {
+  return coveredIndexes.has(request);
+}
+
+function validIndexMessage(message: {content?: string} | undefined) {
+  return typeof message?.content === 'string' && !!message.content.trim() && message.content.length <= 24000;
+}
+
+function coverJournalIndex(context: ExecutionContext, planId?: string | null) {
+  if (
+    (planId !== BasePlanIds.LITE_M1 &&
+      planId !== BasePlanIds.BASE_M1 &&
+      planId !== BasePlanIds.PRO_M1)
+  )
+    return false;
+  const handler = context.getHandler?.();
+  if (!handler || Reflect.getMetadata(EMBEDDING_INDEX_ROUTE, handler) !== true)
+    return false;
+  if (context.getType() === 'ws') {
+    const message = context.switchToWs().getData<{content?: string}>();
+    if (!validIndexMessage(message)) return false;
+    coveredIndexes.add(message);
+    return true;
+  }
+  if (context.getType() !== 'http') return false;
+  const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+  const body = request.body as Record<string, unknown> | undefined;
+  if (
+    body?.indexingOnly !== true ||
+    body.journalIndex !== true ||
+    !Array.isArray(body.texts) ||
+    body.texts.length !== 1 ||
+    typeof body.texts[0] !== 'string'
+  )
+    return false;
+  coveredIndexes.add(request);
+  return true;
+}
 
 @Injectable()
 export class PlanGuard implements CanActivate {
@@ -163,6 +205,19 @@ export class PlanGuard implements CanActivate {
 
     // Time
     const now = Date.now();
+
+    if (
+      plan.creditsLimit > 0 &&
+      plan.usedCredits >= plan.creditsLimit &&
+      (!plan.expiryTime || new Date(plan.expiryTime).getTime() > now) &&
+      (plan.planStatus === PlanStatus.ACTIVE ||
+        plan.planStatus === PlanStatus.IN_GRACE ||
+        plan.planStatus === PlanStatus.CREDIT_EXCEEDED ||
+        plan.planStatus === PlanStatus.TOKEN_EXCEEDED ||
+        (plan.planStatus === PlanStatus.CANCELED && !!plan.expiryTime)) &&
+      coverJournalIndex(context, plan.basePlanId)
+    )
+      return true;
 
     if (plan.planStatus === PlanStatus.INACTIVE) {
       if (context.getType() === 'ws') {
@@ -417,18 +472,37 @@ export class PlanGuard implements CanActivate {
     const access =
       await this.subscriptionsService!.refreshEffectiveAccessState(userId);
     const subscription = access.subscription ?? existingSubscription;
+    const reason = subscription?.metadata?.accessReason;
+    if (
+      subscription &&
+      !subscription.useWithoutSubscription &&
+      access.aiAccess?.status !== SubscriptionAccessStatus.BLOCKED &&
+      access.aiAccess?.availableCredits === 0 &&
+      subscription.creditsLimit > 0 &&
+      subscription.usedCredits >= subscription.creditsLimit &&
+      (subscription.accessStatus === SubscriptionAccessStatus.ACTIVE ||
+        (subscription.accessStatus === SubscriptionAccessStatus.LIMITED &&
+          (reason === SubscriptionAccessReason.CREDIT_EXCEEDED ||
+            reason === SubscriptionAccessReason.TOKEN_EXCEEDED))) &&
+      canStoreSubscriptionGrantAccess(
+        subscription.billingStatus,
+        subscription.expiryTime,
+      ) &&
+      coverJournalIndex(context, subscription.basePlanId)
+    )
+      return true;
     const handler = context.getHandler?.();
     const body: unknown =
       context.getType() === 'http'
         ? context.switchToHttp().getRequest<AuthenticatedRequest>().body
         : null;
     const indexingOnly =
-      context.getType() === 'http' &&
       handler &&
       Reflect.getMetadata(EMBEDDING_INDEX_ROUTE, handler) === true &&
-      !!body &&
-      typeof body === 'object' &&
-      (body as Record<string, unknown>).indexingOnly === true;
+      (context.getType() === 'ws'
+        ? validIndexMessage(context.switchToWs().getData())
+        : !!body && typeof body === 'object' &&
+          (body as Record<string, unknown>).indexingOnly === true);
     if (
       indexingOnly &&
       access.aiAccess &&

@@ -140,6 +140,38 @@ describe('PushNotificationsService diary idle reminders', () => {
     return state;
   }
 
+  it('sends a silent signal only to distinct registered journey Android tokens', async () => {
+    const token = 'ExponentPushToken[test]';
+    (userPushTokenRepo.find as any).mockResolvedValueOnce([
+      { token },
+      { token },
+      { token: 'invalid' },
+    ]);
+    const send = jest.spyOn(
+      (service as any).expo,
+      'sendPushNotificationsAsync',
+    );
+    await service.sendJournalWake(42);
+    expect(userPushTokenRepo.find).toHaveBeenCalledWith({
+      where: {
+        userId: 42,
+        isActive: true,
+        platform: 'android',
+        scope: 'app-journey',
+      },
+      select: { token: true },
+    });
+    expect(send).toHaveBeenCalledWith([
+      {
+        to: token,
+        data: { type: 'journal_changed' },
+        priority: 'normal',
+        ttl: 3600,
+        collapseId: 'journal_changed',
+      },
+    ]);
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
     jest.useRealTimers();
@@ -269,6 +301,7 @@ describe('PushNotificationsService diary idle reminders', () => {
         body: 'Comment body',
         data: {
           type: 'forum_new_comment',
+          reply: false,
           topicId: 'topic-1',
           commentId: 'comment-1',
         },

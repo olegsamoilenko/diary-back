@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { HttpException } from '@nestjs/common';
-import { EmbeddingIndexRoute, PlanGuard } from './plan.guard';
+import {
+  EmbeddingIndexRoute,
+  isCoveredJournalIndex,
+  PlanGuard,
+} from './plan.guard';
 import { BasePlanIds, PlanStatus } from 'src/plans/types';
 import { HttpStatus } from 'src/common/utils/http-status';
 import {
@@ -90,6 +94,94 @@ describe('PlanGuard', () => {
       ...overrides,
     };
   }
+
+  it.each<[string, string, boolean]>([
+    ['lite-m1', 'ACTIVE', true],
+    ['base-m1', 'IN_GRACE', true],
+    ['pro-m1', 'CANCELED', true],
+    ['ad-free-m1', 'ACTIVE', false],
+    ['start-d7', 'ACTIVE', false],
+    ['lite-m1', 'REFUNDED', false],
+    ['lite-m1', 'EXPIRED', false],
+    ['lite-m1', 'PAUSED', false],
+  ])(
+    'journal index at zero: %s %s',
+    async (basePlanId, billingStatus, allowed) => {
+      (usersService.findById as any).mockResolvedValue({
+        id: 167,
+        subscriptionRuntime: SubscriptionRuntime.V2,
+      });
+      (
+        subscriptionsService.refreshEffectiveAccessState as any
+      ).mockResolvedValue({
+        subscription: {
+          ...activePlan({ basePlanId, usedCredits: 100 }),
+          billingStatus,
+          accessStatus: 'LIMITED',
+          metadata: { accessReason: 'CREDIT_EXCEEDED' },
+        },
+        aiAccess: {
+          status: 'LIMITED',
+          reason: 'CREDIT_EXCEEDED',
+          availableCredits: 0,
+        },
+      });
+      const handler = () => {};
+      EmbeddingIndexRoute()({}, 'generate', { value: handler });
+      const req = {
+        user: { id: 167 },
+        body: { indexingOnly: true, journalIndex: true, texts: ['saved'] },
+      };
+      const context = httpContext(167);
+      context.getHandler = () => handler;
+      context.switchToHttp = () => ({ getRequest: () => req });
+      if (allowed) await expect(guard.canActivate(context)).resolves.toBe(true);
+      else await expect(guard.canActivate(context)).rejects.toThrow();
+      expect(isCoveredJournalIndex(req)).toBe(allowed);
+      const ws = wsContext(167);
+      const message = {owner:167,content:'saved'};
+      const socket = ws.switchToWs();
+      ws.getHandler = () => handler;
+      ws.switchToWs = () => ({...socket,getData:()=>message});
+      await expect(guard.canActivate(ws)).resolves.toBe(allowed);
+      expect(isCoveredJournalIndex(message)).toBe(allowed);
+      ws.getHandler = () => () => {};
+      await expect(guard.canActivate(ws)).resolves.toBe(false);
+      await expect(
+        guard.canActivate(httpContext(167, req.body)),
+      ).rejects.toThrow();
+      for (const override of [
+        { journalIndex: false },
+        { texts: ['a', 'b'] },
+        { indexingOnly: false },
+      ]) {
+        const other = httpContext(167, { ...req.body, ...override });
+        other.getHandler = () => handler;
+        await expect(guard.canActivate(other)).rejects.toThrow();
+      }
+      expect(aiCreditCycleService.authorize).not.toHaveBeenCalled();
+    },
+  );
+
+  it('covers an exhausted current legacy AI plan only on journal indexing', async () => {
+    (usersService.findById as any).mockResolvedValue({ id: 167 });
+    (plansService.getActualByUserId as any).mockResolvedValue({
+      plan: activePlan({
+        usedCredits: 100,
+        planStatus: PlanStatus.CREDIT_EXCEEDED,
+      }),
+    });
+    const handler = () => {};
+    EmbeddingIndexRoute()({}, 'generate', { value: handler });
+    const context = httpContext(167, {
+      indexingOnly: true,
+      journalIndex: true,
+      texts: ['a'],
+    });
+    context.getHandler = () => handler;
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    await expect(guard.canActivate(httpContext(167))).rejects.toThrow();
+  });
 
   it.each([1, 499])(
     'admits a standalone embedding at %i credits without authorizing an analysis cycle',

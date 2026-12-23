@@ -101,7 +101,7 @@ function fixture() {
     );
     return execute.mock.calls.at(-1)![0];
   };
-  return { generate, source, answer, time };
+  return { generate, source, answer, time, service };
 }
 function lastIndex(request: AiResponseRequest) {
   return Math.max(...(request.cache?.messageIndexes ?? [0]));
@@ -264,4 +264,31 @@ describe('source and dialog cache continuity', () => {
       }),
     ).toBe(700);
   });
+});
+
+it('keeps journey evidence frozen and NEW outside cached history', async () => {
+  const f = fixture();
+  const day = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: f.time.timeZone,
+  }).format(new Date());
+  const set = jest.fn(async () => 'OK');
+  Object.assign(f.service, { journeyRedis: { set, eval: async () => 1 } });
+  const memory: OpenAiMessage[] = [
+    { role: 'user', content: '[MY_JOURNEY] Explorer 100pts' },
+    { role: 'user', content: '[JOURNEY_EVENT] ' + day + ' entries.2' },
+  ];
+  const first = await f.generate('entry', [], memory);
+  const next = await f.generate('dialog', [], memory);
+  expect(set).toHaveBeenCalledTimes(1);
+  expect(first.messages.at(-1)?.content).toContain(
+    '[NEW My Journey milestone] entries.2',
+  );
+  expect(JSON.stringify(prefix(first, lastIndex(first)))).not.toContain(
+    'NEW My Journey milestone',
+  );
+  expect(JSON.stringify(next.messages)).not.toMatch(
+    /JOURNEY_EVENT|NEW My Journey milestone/,
+  );
+  expect(next.messages).toContainEqual(memory[0]);
+  expect(next.cache?.key).toBe(first.cache?.key);
 });

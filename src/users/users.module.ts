@@ -1,3 +1,4 @@
+import { PushNotificationsModule } from '../push-notifications/push-notifications.module';
 import { forwardRef, Module } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { UserSettingsService } from './user-settings.service';
@@ -30,6 +31,7 @@ import { JournalNotificationsService } from './journal-notifications.service';
 
 @Module({
   imports: [
+    PushNotificationsModule,
     TypeOrmModule.forFeature([User]),
     TypeOrmModule.forFeature([UserSettings]),
     TypeOrmModule.forFeature([UniqueId]),

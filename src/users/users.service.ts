@@ -3,6 +3,7 @@ import { parseFeedDisplay } from './types/feed-display';
 import { assertPurchaseToken } from '../common/utils/assert-purchase-token';
 import { validateThemeSelection } from './types/theme-selection';
 import { pickEditableUserSettings } from './types/editable-user-settings';
+import { deviceOverview, recordDeviceOpen } from './device-usage';
 import { getAdminUserOverview } from './admin-user-overview';
 import { getAdminUserGrowth } from './admin-user-growth';
 import { validateMetricTracking } from './types/metric-tracking';
@@ -1027,8 +1028,29 @@ export class UsersService {
     };
   }
 
-  getAdminUserOverview() {
-    return getAdminUserOverview(this.usersRepository);
+  async recordAndroidOpen(
+    userId: number,
+    deviceId: string | undefined,
+    info: { type?: unknown; model?: unknown },
+  ) {
+    if (!deviceId || deviceId.startsWith('web-')) return;
+    const type =
+      info?.type === 'phone' || info?.type === 'tablet' ? info.type : 'android';
+    await recordDeviceOpen(
+      this.usersRepository.manager,
+      userId,
+      deviceId,
+      type,
+      info?.model,
+    );
+  }
+
+  async getAdminUserOverview() {
+    const [overview, devices] = await Promise.all([
+      getAdminUserOverview(this.usersRepository),
+      deviceOverview(this.usersRepository.manager),
+    ]);
+    return { ...overview, devices };
   }
 
   getAdminUserGrowth(from: string, to: string, granularity: string) {

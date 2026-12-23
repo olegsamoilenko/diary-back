@@ -53,7 +53,7 @@ export function buildPeriodicAnalysisTask(
       .filter(Boolean)
       .join('\n\n'),
     output:
-      'Return JSON {"text":"analysis"}. Do not generate a capsule; Luna creates it separately. No text outside JSON or code fences. In follow-up dialog answer in plain text.',
+      'Only JSON {"text":"analysis"}, no fences. Do not generate a capsule (Luna does). Follow-ups: plain text.',
   };
 }
 
@@ -62,7 +62,7 @@ export function buildPeriodicAnalysisDialogTask(
   visibleTokens = responseVisibleTokens(null, 'dialog'),
 ): string {
   return `TASK — DIALOG ABOUT THE ${kind.toUpperCase()} ANALYSIS
-Answer the latest follow-up using the saved analysis, its source context and this dialog. Develop the user's question, correction or new information; do not regenerate the period summary. The original context remains historical, not new measurements. Return plain text with useful Markdown, without JSON or a capsule.
-For this follow-up, the following guide supersedes the original analysis length instructions.
+Answer the latest follow-up using saved analysis, historical sources (not new measurements) and dialog. Develop the question, correction or new information; do not regenerate the period summary. Plain text with useful Markdown, no JSON or capsule.
+Follow-up length overrides original analysis length.
 ${responseLengthInstruction(visibleTokens)}`;
 }

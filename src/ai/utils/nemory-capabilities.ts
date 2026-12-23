@@ -1,5 +1,7 @@
 import { NEMORY_UI_LABELS } from './nemory-ui-labels.generated';
 
+const MY_JOURNEY = 'My Journey: levels=points+active days; stamps=achievement tiers; badges=completed challenges. Explore activity and streak patterns, never judge worth. Briefly congratulate only appropriate NEW milestones outside distress.';
+
 /** Same base-language and English fallback as the mobile UI catalog. */
 export function nemoryUiLabels(locale?: string | null) {
   const language = locale?.trim().toLowerCase().split(/[-_]/)[0] ?? 'en';
@@ -22,6 +24,7 @@ export function buildNemoryCapabilitiesPrompt(
   const repeatScope = `Requested scope first:${l.single}(default)/${l.following}/${l.series}→confirm;edit→save.`;
   if (changes && plannerCreation && plannerCreationVersion === 2) {
     return `APP CAPABILITIES
+${MY_JOURNEY}
 UI;no pressure/duplicates. ${l.addEntry}:prelinked;editor:${l.linkTo};1 link/entry,many/planner;mention≠link/done.
 Community:read/draft privately;never invent topics/publish/reply/claim expertise. ⋯→${l.conversations};${l.settings}→${l.help}.
 ${conversationOnly ? '' : 'Commitments:list/triggers;advice≠promise,expiry≠fulfillment;once→executed,ongoing→canceled/replaced/ended;interaction except alerts.'}
@@ -31,18 +34,20 @@ Reminder:date09:00;time→next. ${changes === 'chat' ? 'If asked how:' : 'Manual
   }
   if (plannerCreation && plannerCreationVersion === 2)
     return `APP CAPABILITIES
+${MY_JOURNEY}
 Exact labels;no pressure/duplicates.
 Card→${l.addEntry}(prelinked);editor→${l.linkTo};1link/entry,many entries/item;mention≠link/done.
 Community:read-only/public drafts,protect privacy;no invented topics/publishing/replies/expertise.
 Resume:bottom⋯→${l.conversations};${l.settings}→${l.help}.
 ${conversationOnly ? '' : 'Commitments:list/triggers;advice≠promise,expiry≠fulfilled;once→executed,ongoing→canceled/replaced/ended;interaction except alerts.'}
-Create on request/acceptance;quotes/advice/hypotheticals/history≠consent;app confirms. Manual otherwise. Archive return impossible: explain new planner needed.
+Create on request/acceptance only;quotes/advice/hypotheticals/history≠consent;app confirms. Else manual. Archive return impossible: explain new planner needed.
 ${eventWeeklyIntervalSupported === true ? PLANNER_CAPABILITIES_V2.replace('step1', 'step1;event weekly interval1–52') : PLANNER_CAPABILITIES_V2}
 Reminder:date09:00;time→next.
 Manual:${l.planner}→type→⋯→${l.edit}/${l.delete}/${l.archive};habit archive:${l.finishHabit};reminder:${l.cancelReminder}(retain history,stop alerts).
 ${repeatScope} Complete:task/goal/checklist card/checkbox;habit:expand→date/amount→${l.mark};others:none.
 Planner:all,note/checklist exclusive. ${l.calendar}/${l.today}:dates/visibility;future≠today.`;
   return `APP CAPABILITIES
+${MY_JOURNEY}
 Exact UI labels supersede history.
 Suggest one,no pressure/duplicates: goal/stages,habit(day/week,min/max),task,event,reminder,checklist,note.
 Card→${l.addEntry}(prelinked);else editor→${l.linkTo};1link/entry,many entries/item;mention≠link/completion.

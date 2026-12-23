@@ -12,6 +12,8 @@ import {
 type ContextProtocol = 'memory_capsules_v2' | undefined;
 
 type BuildResponseSystemPromptParams = {
+  sealReflection?: boolean;
+  practiceMode?: 'stage' | 'reflection';
   identity?: 'conversation';
   journalMemoryEnabled?: boolean;
   mode: AiContentMode;
@@ -80,21 +82,25 @@ export function usesStructuredPlannerAction(
 }
 
 /** Shared service data. Mutable request time stays outside the cached prefix. */
+function responseCapabilities(params: BuildResponseSystemPromptParams) {
+  return params.sharedBlocks?.appCapabilities === false
+    ? ''
+    : buildNemoryCapabilitiesPrompt(
+        params.plannerCreation,
+        params.reminderRecurrence,
+        params.uiLocale,
+        params.plannerCreationVersion,
+        params.eventWeeklyIntervalSupported === true,
+        params.identity === 'conversation' && !params.journalMemoryEnabled,
+        params.plannerChangesSupported,
+      );
+}
+
 export function buildResponseServiceBlock(
   params: BuildResponseSystemPromptParams,
 ): string {
   return joinPromptBlocks([
-    params.sharedBlocks?.appCapabilities === false
-      ? ''
-      : buildNemoryCapabilitiesPrompt(
-          params.plannerCreation,
-          params.reminderRecurrence,
-          params.uiLocale,
-          params.plannerCreationVersion,
-          params.eventWeeklyIntervalSupported === true,
-          params.identity === 'conversation' && !params.journalMemoryEnabled,
-          params.plannerChangesSupported,
-        ),
+    responseCapabilities(params),
     'REQUEST DATA',
     `Timezone:${params.timeContext.timeZone}.`,
     params.stylesBlock,
@@ -150,6 +156,11 @@ export function buildResponseSystemPromptParts(
   params: BuildResponseSystemPromptParams,
   plannerExecution = plannerExecutionBlock(params),
 ): ResponseSystemPromptParts {
+  // Planner support belongs to this turn, not to the shared journal snapshot.
+  const sharedJournal =
+    params.contextProtocol === 'memory_capsules_v2' &&
+    !params.task &&
+    !params.identity;
   const name = params.userName?.trim();
   const profile = [
     name && `Name:${name}.`,
@@ -161,10 +172,18 @@ export function buildResponseSystemPromptParts(
     profileContext: profile ? `[USER_PROFILE]\n${profile}` : '',
     stablePrefix: joinPromptBlocks([
       NEMORY_COMMON_INSTRUCTIONS,
-      buildResponseServiceBlock(params),
+      buildResponseServiceBlock(
+        sharedJournal
+          ? {
+              ...params,
+              sharedBlocks: { ...params.sharedBlocks, appCapabilities: false },
+            }
+          : params,
+      ),
     ]),
     contextInstructions: params.metricsBlock,
     dynamicSuffix: joinPromptBlocks([
+      sharedJournal ? responseCapabilities(params) : '',
       // Journal adapters already attach request time to their user message.
       // Period summaries supply their selected journal dates here.
       params.task && !isDialogMode(params.mode)

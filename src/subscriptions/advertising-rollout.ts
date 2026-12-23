@@ -48,6 +48,14 @@ export function buildAdvertisingRollout(env = process.env) {
       calendarOtherDaysNative:
         enabled &&
         env.ADVERTISING_NATIVE_CALENDAR_OTHER_DAYS_ENABLED === 'true',
+      entriesNative:
+        enabled && env.ADVERTISING_NATIVE_ENTRIES_ENABLED === 'true',
+      plannerNative:
+        enabled && env.ADVERTISING_NATIVE_PLANNER_ENABLED === 'true',
+      communityNative:
+        enabled && env.ADVERTISING_NATIVE_COMMUNITY_ENABLED === 'true',
+      conversationsNative:
+        enabled && env.ADVERTISING_NATIVE_CONVERSATIONS_ENABLED === 'true',
       banner: enabled && env.ADVERTISING_BANNER_ENABLED === 'true',
       interstitial: enabled && env.ADVERTISING_INTERSTITIAL_ENABLED === 'true',
       rewarded: enabled && env.ADVERTISING_REWARDED_ENABLED === 'true',

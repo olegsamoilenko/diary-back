@@ -14,6 +14,12 @@ const config = {
   customMetrics: [custom],
 };
 describe('metric tracking contract', () => {
+  it('preserves the daily sleep override across older clients and accepts explicit opt-out', () => {
+    const saved = validateMetricTracking({ ...config, dailySleepQuality: true });
+    expect(validateMetricTracking(config, saved).dailySleepQuality).toBe(true);
+    expect(validateMetricTracking({ ...config, dailySleepQuality: false }, saved).dailySleepQuality).toBe(false);
+    expect(() => validateMetricTracking({ ...config, dailySleepQuality: 'false' })).toThrow();
+  });
   it('archives a definition without losing it or allowing legacy saves to reactivate it', () => {
     const archived = validateMetricTracking(
       { ...config, customMetrics: [{ ...custom, archived: true }] },

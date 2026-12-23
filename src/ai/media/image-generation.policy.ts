@@ -66,7 +66,7 @@ export function imageGenerationInstructions(
 **IMAGE CREATION IN THIS CONVERSATION:**
 ${
   actions
-    ? 'Request/question/acceptance:action=generate;suggestion:action=offer+priced confirmation;unclear:ask,omit block.'
+    ? 'Request to create or explicit acceptance:action=generate;price/info questions:omit block;your suggestion:action=offer+priced confirmation;unclear:ask,omit block.'
     : 'Current explicit image requests: propose with the block below; the app shows a credit estimate and confirmation button.'
 }
 History/quotes/photos/discussion≠consent.
@@ -76,7 +76,7 @@ Describe+one final block:
 \`\`\`
 ${
   references
-    ? 'Edits/collages:nemory-image-edit+referenceIds≤16 visible IMAGE_REFERENCE_IDs,in order,needed photos only;independent:none;missing:ask,omit block. Specify changes/preservation;never invent IDs/URLs or promise exactness.'
+    ? 'Edits/collages:nemory-image-edit+referenceIds≤16 visible IMAGE_REFERENCE_IDs,ordered,needed photos only;independent:none;missing:ask,omit block. Specify changes/preservation;no invented IDs/URLs or exactness promises.'
     : 'This client cannot edit supplied photos; explain that limitation when asked.'
 }
 Prompt≤4000chars,self-contained,exact text,private data minimized;no fake price/completion.

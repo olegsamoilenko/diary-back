@@ -1,3 +1,4 @@
+import { forumUnreadChanges } from '../unread-changes';
 import { Inject, forwardRef } from '@nestjs/common';
 import { UsersService } from 'src/users/users.service';
 import { authenticateSocket } from 'src/auth/socket-auth';
@@ -23,6 +24,12 @@ export class CommunityGateway implements OnGatewayConnection {
     this.changes = this.usersService.settingsChanged.subscribe((id) => {
       server.to(`community:user:${id}`).emit('settings_changed');
     });
+    this.changes.add(
+      forumUnreadChanges.subscribe((id) => {
+        if (id === null) return; // Public updates already go to the whole community.
+        server.to(`community:user:${id}`).emit('community_changed', {});
+      }),
+    );
     this.changes.add(
       this.usersService.accountDeleted.subscribe(({ userId, deviceId }) => {
         const room = server.to(`community:user:${userId}`);
@@ -84,6 +91,7 @@ export class CommunityGateway implements OnGatewayConnection {
   }
 
   emitCommunityUnreadChanged() {
+    forumUnreadChanges.next(null);
     this.server.to('community').emit('community_changed', {});
   }
 

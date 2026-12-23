@@ -89,6 +89,10 @@ describe('feed display settings', () => {
     ];
     const parse = (changes: unknown) =>
       parseFeedDisplay({ section: 'navigationTabs', changes });
+    const current = [...order, 'my-journey'];
+    expect(parse({ order: current }).changes).toEqual({ order: current });
+    expect(() => parse({ 'my-journey': false })).toThrow();
+    expect(() => parse({ order: current.slice(1) })).toThrow();
     expect(parse({ order, images: false }).changes).toEqual({
       order,
       images: false,

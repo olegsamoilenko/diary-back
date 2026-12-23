@@ -1,3 +1,4 @@
+import { forumUnreadChanges } from './unread-changes';
 import { describe, it, expect, jest } from '@jest/globals';
 jest.mock('expo-server-sdk', () => ({ Expo: class {} }));
 import { ForumController } from './controllers/forum.controller';
@@ -61,6 +62,11 @@ describe('combined community status and restriction notifications', () => {
       to: jest.fn(() => ({ emit: journalEmit })),
     };
     gateway.afterInit(server as any);
+    forumUnreadChanges.next(8);
+    expect(server.to).toHaveBeenCalledWith('community:user:8');
+    expect(journalEmit).toHaveBeenCalledWith('community_changed', {});
+    forumUnreadChanges.next(null);
+    expect(journalEmit).toHaveBeenCalledTimes(1);
     journalChanged.next(7);
     expect(server.to).toHaveBeenCalledWith('community:user:7');
     expect(journalEmit).toHaveBeenCalledWith('journal_changed');
@@ -76,6 +82,9 @@ describe('combined community status and restriction notifications', () => {
       room.disconnectSockets.mock.invocationCallOrder[0],
     );
     gateway.onModuleDestroy();
+    journalEmit.mockClear();
+    forumUnreadChanges.next(8);
+    expect(journalEmit).not.toHaveBeenCalled();
   });
 
   it('tells the other devices in the deleted account before credentials close their sockets', () => {

@@ -72,6 +72,34 @@ describe('EmbeddingBatchService', () => {
     jest.useRealTimers();
   });
 
+  it('records provider usage without debiting a plan-covered journal index in a mixed batch', async () => {
+    const service = createService();
+    const covered = service.generate({
+      userId: 11,
+      texts: ['saved'],
+      indexingOnly: true,
+      planCoversIndex: true,
+      timingTraceId: 'covered-index',
+    });
+    const paid = service.generate({
+      userId: 12,
+      texts: ['paid'],
+      indexingOnly: true,
+    });
+    await jest.advanceTimersByTimeAsync(100);
+    await Promise.all([covered, paid]);
+    expect(mockRememberMemoryReviewProviderUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        traceId: 'covered-index',
+        chargedCredits: { input: 0, output: 0, total: 0 },
+      }),
+    );
+    expect(usage.assertRequestAffordable).toHaveBeenCalledTimes(1);
+    expect(usage.assertRequestAffordable).toHaveBeenCalledWith(12, 1);
+    expect(usage.recordAiUsage).toHaveBeenCalledTimes(1);
+    expect(tokens.addTokenUserHistory).toHaveBeenCalledTimes(2);
+  });
+
   it('checks standalone indexing affordability before provider work and keeps cached reuse free', async () => {
     const service = createService();
     const request = {

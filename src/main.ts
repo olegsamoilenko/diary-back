@@ -18,6 +18,10 @@ async function bootstrap() {
   configureBodyParsers(app);
 
   const allowedOrigins: readonly string[] = [
+    process.env.WEB_ORIGIN ??
+      (process.env.NODE_ENV === 'production'
+        ? 'https://app.nemoryai.com'
+        : 'http://127.0.0.1:5173'),
     'https://nemoryai.com',
     'https://www.nemoryai.com',
     'https://api.nemoryai.com',

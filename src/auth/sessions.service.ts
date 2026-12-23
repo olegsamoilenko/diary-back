@@ -230,6 +230,9 @@ export class SessionsService {
           userId: user.id,
           deviceId: finalDeviceId,
           pairingKind: pairing?.kind ?? null,
+          ...(pairing?.kind === 'web'
+            ? { deviceType: 'web' as const, lastOpenedAt: new Date() }
+            : {}),
           journalProofHash: pairing?.memberHash ?? null,
           journalLabel: pairing?.label ?? null,
           refreshTokenHash,

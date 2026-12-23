@@ -1,8 +1,9 @@
+import { forumUnreadChanges } from '../unread-changes';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ForumUnreadSummaryResponse } from '../types/forum-unread-summary-response';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ForumTopic } from '../entities/forum-topic.entity';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { ForumTopicWatcher } from '../entities/forum-topic-watcher.entity';
 import { ForumTopicReadState } from '../entities/forum-topic-read-state.entity';
 import { ForumContentStatus } from '../types/forum-content-status.enum';
@@ -23,6 +24,15 @@ export class ForumService {
     @InjectRepository(UserSettings)
     private userSettingsRepo: Repository<UserSettings>,
   ) {}
+
+  async getPublishedTopicCounts(ids: string[]) {
+    if (!ids.length) return {};
+    const topics = await this.topicsRepo.find({
+      where: { id: In(ids), status: ForumContentStatus.PUBLISHED, deletedAt: IsNull() },
+      select: { id: true, commentsCount: true },
+    });
+    return Object.fromEntries(topics.map(t => [t.id, t.commentsCount]));
+  }
 
   async getUnreadSummary(userId: number): Promise<ForumUnreadSummaryResponse> {
     const userSettings = await this.userSettingsRepo
@@ -318,6 +328,7 @@ export class ForumService {
 
     const savedReadState = await this.forumTopicReadStateRepo.save(readState);
 
+    if (!hasAlreadyFirstViewed) forumUnreadChanges.next(userId);
     if (shouldIncrementViews) {
       const beforeIncrement = await this.topicsRepo.findOne({
         where: { id: topicId },

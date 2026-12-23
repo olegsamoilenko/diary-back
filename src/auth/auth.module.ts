@@ -1,3 +1,5 @@
+import { WebInvite } from './web-invite.entity';
+import { WebInvitesController } from './web-invites';
 import { forwardRef, Module } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
@@ -18,6 +20,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserSession } from './entities/user-session.entity';
 import { JournalDeviceControl } from './entities/journal-device-control.entity';
 import { SessionsService } from './sessions.service';
+import { ForumTranslationsModule } from '../forum-translations/forum-translations.module';
+import { WebForumTopicsController } from './web-forum-topics.controller';
+import { WebForumProfileController } from './web-forum-profile.controller';
+import { WebMediaController, WebMediaGuard } from './web-media.controller';
 import { WebSettingsGateway } from './web-settings.gateway';
 import { SessionsController } from './sessions.controller';
 import { TabletLinkController } from './tablet-link.controller';
@@ -33,6 +39,7 @@ import { ForumModule } from '../forum/forum.module';
 
 @Module({
   imports: [
+    ForumTranslationsModule,
     forwardRef(() => ForumModule),
     JwtModule.registerAsync({
       useFactory: () => {
@@ -49,7 +56,7 @@ import { ForumModule } from '../forum/forum.module';
         };
       },
     }),
-    TypeOrmModule.forFeature([UserSession, JournalDeviceControl]),
+    TypeOrmModule.forFeature([UserSession, JournalDeviceControl, WebInvite]),
     forwardRef(() => UsersModule),
     EmailsModule,
     SupportModule,
@@ -69,12 +76,17 @@ import { ForumModule } from '../forum/forum.module';
     SessionsService,
     WebLinkInternalGuard,
     WebSettingsGateway,
+    WebMediaGuard,
   ],
   controllers: [
     AuthController,
     AdminAuthController,
     SessionsController,
     WebLinkAuthController,
+    WebInvitesController,
+    WebMediaController,
+    WebForumProfileController,
+    WebForumTopicsController,
     TabletLinkController,
     JournalDevicesController,
   ],

@@ -1,3 +1,4 @@
+import { forumCommentPublished, forumUnreadChanges } from '../unread-changes';
 import { recordCommentRead } from '../utils/record-comment-read';
 import {
   BadRequestException,
@@ -101,6 +102,20 @@ export class ForumCommentsService {
     private readonly userStatisticsService: UserStatisticsService,
   ) {}
 
+  async visibleTopicAuthor(topicId: string) {
+    const topic = await this.topicsRepo.findOneOrFail({
+      where: { id: topicId, status: ForumContentStatus.PUBLISHED },
+      select: { id: true, authorId: true },
+    });
+    return topic.authorId;
+  }
+
+  async visibleTopicComment(topicId: string, userId: number, id: string) {
+    return this.buildCommentsBaseQb(userId)
+      .andWhere('comment.topicId = :topicId AND comment.id = :id', { topicId, id })
+      .getOne();
+  }
+
   async getTopicComments(
     topicId: string,
     userId: number,
@@ -121,111 +136,12 @@ export class ForumCommentsService {
       );
     }
 
-    const comments = await this.commentsRepo
-      .createQueryBuilder('comment')
-      .leftJoinAndSelect('comment.parentComment', 'parentComment')
-      .leftJoinAndSelect('comment.replyToComment', 'replyToComment')
-
-      .leftJoinAndMapOne(
-        'comment.authorProfile',
-        ForumPublicProfile,
-        'authorProfile',
-        'authorProfile.userId = comment.authorId',
-      )
-      .leftJoinAndSelect('comment.author', 'author')
-
-      .leftJoinAndMapOne(
-        'parentComment.authorProfile',
-        ForumPublicProfile,
-        'parentAuthorProfile',
-        'parentAuthorProfile.userId = parentComment.authorId',
-      )
-      .leftJoinAndSelect('parentComment.author', 'parentAuthor')
-
-      .leftJoinAndMapOne(
-        'replyToComment.authorProfile',
-        ForumPublicProfile,
-        'replyToAuthorProfile',
-        'replyToAuthorProfile.userId = replyToComment.authorId',
-      )
-      .leftJoinAndSelect('replyToComment.author', 'replyToAuthor')
-
-      .leftJoinAndMapOne(
-        'comment.myLike',
-        ForumReaction,
-        'myLike',
-        `
-      myLike.targetId = comment.id
-      AND myLike.targetType = :commentTargetType
-      AND myLike.reactionType = :likeReactionType
-      AND myLike.userId = :userId
-    `,
-      )
-      .where('comment.topicId = :topicId', { topicId })
-      .andWhere('comment.status IN (:...statuses)', {
-        statuses: [
-          ForumContentStatus.PUBLISHED,
-          ForumContentStatus.REMOVED_BY_AUTHOR,
-          ForumContentStatus.REMOVED_BY_MODERATOR,
-        ],
-      })
-      .andWhere('comment.deletedAt IS NULL')
-      .setParameters({
-        userId,
-        commentTargetType: ForumReactionTargetType.COMMENT,
-        likeReactionType: ForumReactionType.LIKE,
-      })
+    const comments = await this.buildCommentsBaseQb(userId)
+      .andWhere('comment.topicId = :topicId', { topicId })
       .orderBy('comment.createdAt', 'ASC')
       .getMany();
 
-    const visibleStatuses = new Set<ForumContentStatus>([
-      ForumContentStatus.PUBLISHED,
-    ]);
-
-    const placeholderStatuses = new Set<ForumContentStatus>([
-      ForumContentStatus.REMOVED_BY_AUTHOR,
-      ForumContentStatus.REMOVED_BY_MODERATOR,
-    ]);
-
-    const visibleCommentIds = new Set(
-      comments
-        .filter((comment) => visibleStatuses.has(comment.status))
-        .map((comment) => comment.id),
-    );
-
-    const hasVisibleReplyByParentId = new Map<string, boolean>();
-
-    for (const comment of comments) {
-      if (!comment.parentCommentId) continue;
-
-      if (visibleCommentIds.has(comment.id)) {
-        hasVisibleReplyByParentId.set(comment.parentCommentId, true);
-      }
-    }
-
-    const shouldReturnComment = (comment: ForumComment) => {
-      if (visibleStatuses.has(comment.status)) {
-        return true;
-      }
-
-      if (placeholderStatuses.has(comment.status)) {
-        return hasVisibleReplyByParentId.get(comment.id) === true;
-      }
-
-      return false;
-    };
-
-    return comments
-      .filter(shouldReturnComment)
-      .map((comment): ForumCommentResponse => {
-        const commentWithMyLike = comment as ForumCommentWithMyLike;
-        const { myLike, ...rest } = commentWithMyLike;
-
-        return {
-          ...rest,
-          likedByMe: Boolean(myLike),
-        };
-      });
+    return comments.map((comment) => this.mapCommentResponse(comment));
   }
 
   async createComment(
@@ -354,7 +270,7 @@ export class ForumCommentsService {
 
           await this.forumAccessService.incrementCommentUsage(userId, manager);
 
-          await this.sendNewCommentPushNotifications({
+          const webRecipients = await this.sendNewCommentPushNotifications({
             manager,
             topicId,
             commentId: savedComment.id,
@@ -448,9 +364,13 @@ export class ForumCommentsService {
             lastCommentId: savedComment.id,
           });
 
-          return { value: savedCommentWithAuthorProfile, telegram };
+          return { value: savedCommentWithAuthorProfile, telegram, webRecipients };
         },
       );
+      // Web clients can fetch the comment immediately after receiving the event.
+      for (const delivery of result.webRecipients ?? []) {
+        forumCommentPublished.next(delivery);
+      }
       this.communityGateway.emitCommunityUnreadChanged();
       void sendForumFeedTelegram(result.telegram);
       return result.value;
@@ -618,6 +538,7 @@ export class ForumCommentsService {
       }),
     );
 
+    forumUnreadChanges.next(userId);
     return {
       success: true,
       topicId: comment.topicId,
@@ -860,6 +781,7 @@ export class ForumCommentsService {
       );
     }
 
+    this.communityGateway.emitCommunityUnreadChanged();
     return {
       ...updatedComment,
     };
@@ -942,7 +864,16 @@ export class ForumCommentsService {
       ),
     ];
 
-    if (!recipientUserIds.length) return;
+    if (!recipientUserIds.length) return [];
+    // Browser sessions do not have Expo tokens.
+    const webRecipients = recipientUserIds.map((userId) => ({
+      userId,
+      topicId: params.topicId,
+      commentId: params.commentId,
+      reply: replyTarget?.authorId === userId,
+      authorName: params.authorName,
+      topicTitle: params.topicTitle,
+    }));
 
     const pushTokens = await pushTokenRepo.find({
       where: {
@@ -951,7 +882,7 @@ export class ForumCommentsService {
       },
     });
 
-    if (!pushTokens.length) return;
+    if (!pushTokens.length) return webRecipients;
 
     await Promise.all(
       pushTokens.map((pushToken) => {
@@ -964,6 +895,7 @@ export class ForumCommentsService {
 
         return this.pushNotificationsService.sendForumNewCommentPush({
           tokens: [pushToken.token],
+          reply: replyTarget?.authorId === pushToken.userId,
           topicId: params.topicId,
           commentId: params.commentId,
           title: text.title,
@@ -971,6 +903,18 @@ export class ForumCommentsService {
         });
       }),
     );
+    return webRecipients;
+  }
+
+  // PostgreSQL timestamps retain microseconds that JS Date drops. Resolve the
+  // cursor row by id, falling back to the wire timestamp if it was purged.
+  private cursorBoundary(direction: '<' | '>', context: boolean) {
+    const id = context ? ':id' : ':cursorId';
+    const time = context ? ':createdAt' : ':cursorCreatedAt';
+    return `(comment.created_at, comment.id) ${direction} (
+      COALESCE((SELECT anchor.created_at FROM forum_comments anchor
+        WHERE anchor.id = ${id}), CAST(${time} AS timestamptz)), CAST(${id} AS uuid)
+    )`;
   }
 
   private encodeCommentCursor(comment: ForumComment): string {
@@ -1033,8 +977,7 @@ export class ForumCommentsService {
 
     if (decodedCursor) {
       rootQb.andWhere(
-        `(comment.createdAt > :cursorCreatedAt 
-        OR (comment.createdAt = :cursorCreatedAt AND comment.id > :cursorId))`,
+        this.cursorBoundary('>', false),
         {
           cursorCreatedAt: decodedCursor.createdAt,
           cursorId: decodedCursor.id,
@@ -1115,8 +1058,7 @@ export class ForumCommentsService {
 
     if (decodedCursor) {
       qb.andWhere(
-        `(comment.createdAt > :cursorCreatedAt 
-        OR (comment.createdAt = :cursorCreatedAt AND comment.id > :cursorId))`,
+        this.cursorBoundary('>', false),
         {
           cursorCreatedAt: decodedCursor.createdAt,
           cursorId: decodedCursor.id,
@@ -1180,14 +1122,28 @@ export class ForumCommentsService {
         AND myLike.userId = :userId
       `,
       )
-      .andWhere('comment.status IN (:...statuses)', {
-        statuses: [
-          ForumContentStatus.PUBLISHED,
-          ForumContentStatus.REMOVED_BY_AUTHOR,
-          ForumContentStatus.REMOVED_BY_MODERATOR,
-        ],
-      })
+      // Only removed roots with visible replies need a placeholder. Filter before paging.
       .andWhere('comment.deletedAt IS NULL')
+      .andWhere(
+        `(comment.status = :published OR (
+          comment.parent_comment_id IS NULL
+          AND comment.status IN (:...removedStatuses)
+          AND EXISTS (
+            SELECT 1 FROM forum_comments visible_reply
+            WHERE visible_reply.parent_comment_id = comment.id
+              AND visible_reply.topic_id = comment.topic_id
+              AND visible_reply.deleted_at IS NULL
+              AND visible_reply.status = :published
+          )
+        ))`,
+        {
+          published: ForumContentStatus.PUBLISHED,
+          removedStatuses: [
+            ForumContentStatus.REMOVED_BY_AUTHOR,
+            ForumContentStatus.REMOVED_BY_MODERATOR,
+          ],
+        },
+      )
       .setParameters({
         userId,
         commentTargetType: ForumReactionTargetType.COMMENT,
@@ -1291,8 +1247,7 @@ export class ForumCommentsService {
         .andWhere('comment.parentCommentId = :parentId', { parentId })
         .andWhere('comment.id != :cursorId', { cursorId: cursorComment.id })
         .andWhere(
-          `(comment.createdAt < :createdAt 
-        OR (comment.createdAt = :createdAt AND comment.id < :id))`,
+          this.cursorBoundary('<', true),
           {
             createdAt: cursorComment.createdAt,
             id: cursorComment.id,
@@ -1318,8 +1273,7 @@ export class ForumCommentsService {
         .andWhere('comment.parentCommentId = :parentId', { parentId })
         .andWhere('comment.id != :cursorId', { cursorId: cursorComment.id })
         .andWhere(
-          `(comment.createdAt > :createdAt 
-        OR (comment.createdAt = :createdAt AND comment.id > :id))`,
+          this.cursorBoundary('>', true),
           {
             createdAt: cursorComment.createdAt,
             id: cursorComment.id,
@@ -1342,8 +1296,7 @@ export class ForumCommentsService {
         .andWhere('comment.parentCommentId IS NULL')
         .andWhere('comment.id != :cursorId', { cursorId: cursorRoot.id })
         .andWhere(
-          `(comment.createdAt < :createdAt 
-        OR (comment.createdAt = :createdAt AND comment.id < :id))`,
+          this.cursorBoundary('<', true),
           {
             createdAt: cursorRoot.createdAt,
             id: cursorRoot.id,
@@ -1366,8 +1319,7 @@ export class ForumCommentsService {
         .andWhere('comment.parentCommentId IS NULL')
         .andWhere('comment.id != :cursorId', { cursorId: cursorRoot.id })
         .andWhere(
-          `(comment.createdAt > :createdAt 
-        OR (comment.createdAt = :createdAt AND comment.id > :id))`,
+          this.cursorBoundary('>', true),
           {
             createdAt: cursorRoot.createdAt,
             id: cursorRoot.id,
@@ -1404,11 +1356,11 @@ export class ForumCommentsService {
         ensureAnchorRoot(currentRoot);
 
         repliesPaginationByParentId[currentRoot.id] = {
-          beforeCursor: replies.length
+          beforeCursor: hasMoreRepliesBefore && replies.length
             ? this.encodeCommentCursor(replies[0])
             : null,
           afterCursor: null,
-          hasMoreBefore: true,
+          hasMoreBefore: hasMoreRepliesBefore,
           hasMoreAfter: false,
         };
 
@@ -1937,8 +1889,7 @@ export class ForumCommentsService {
     const rowsRaw = await this.buildCommentsBaseQb(userId)
       .andWhere('comment.parentCommentId = :parentId', { parentId })
       .andWhere(
-        `(comment.createdAt < :cursorCreatedAt 
-        OR (comment.createdAt = :cursorCreatedAt AND comment.id < :cursorId))`,
+        this.cursorBoundary('<', false),
         {
           cursorCreatedAt: new Date(decodedCursor.createdAt),
           cursorId: decodedCursor.id,
@@ -1998,8 +1949,7 @@ export class ForumCommentsService {
       .andWhere('comment.topicId = :topicId', { topicId })
       .andWhere('comment.parentCommentId IS NULL')
       .andWhere(
-        `(comment.createdAt < :cursorCreatedAt 
-      OR (comment.createdAt = :cursorCreatedAt AND comment.id < :cursorId))`,
+        this.cursorBoundary('<', false),
         {
           cursorCreatedAt: decodedCursor.createdAt,
           cursorId: decodedCursor.id,
@@ -2011,7 +1961,7 @@ export class ForumCommentsService {
 
     const rootsRaw = await rootQb.getMany();
 
-    const hasMoreBefore = rootsRaw.length > rootLimit;
+    let hasMoreBefore = rootsRaw.length > rootLimit;
 
     // ВАЖЛИВО: НЕ reverse тут.
     // rootsRaw йде від найближчого до дальшого: Root16, Root15, Root14...
@@ -2067,6 +2017,7 @@ export class ForumCommentsService {
       blocks.unshift(block);
 
       if (hasMoreRepliesBefore) {
+        hasMoreBefore ||= blocks.length < roots.length;
         break;
       }
     }

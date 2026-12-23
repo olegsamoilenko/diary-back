@@ -15,7 +15,11 @@ import {
   ActiveUserDataT,
 } from '../auth/decorators/active-user.decorator';
 import { AuthGuard } from '@nestjs/passport';
-import { EmbeddingIndexRoute, PlanGuard } from './guards/plan.guard';
+import {
+  EmbeddingIndexRoute,
+  isCoveredJournalIndex,
+  PlanGuard,
+} from './guards/plan.guard';
 import { TiktokenModel } from 'tiktoken';
 import { ExtractUserMemoryDto } from './dto';
 import { ProposedMemoryItem } from './types';
@@ -79,6 +83,7 @@ export class AiController {
       texts,
       modelOverride: model,
       indexingOnly: body.indexingOnly === true,
+      planCoversIndex: isCoveredJournalIndex(request),
       requestId: (request as Request & { requestId?: string }).requestId,
       timingTraceId,
     });

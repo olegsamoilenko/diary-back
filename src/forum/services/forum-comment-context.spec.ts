@@ -40,7 +40,7 @@ describe('comment jump context', () => {
             const qb: any = {
               andWhere: (sql: string, values = {}) => {
                 Object.assign(params, values);
-                before ||= sql.includes('comment.createdAt <');
+                before ||= sql.includes('comment.created_at, comment.id) <');
                 return qb;
               },
               orderBy: () => qb,

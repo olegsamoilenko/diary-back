@@ -14,6 +14,7 @@ export type MetricTracking = {
   version: 1;
   activeIds: string[];
   hiddenBuiltinIds?: string[];
+  dailySleepQuality?: boolean;
   customMetrics: CustomMetric[];
 };
 const BUILTIN_IDS = [
@@ -125,6 +126,9 @@ export function validateMetricTracking(
 ): MetricTracking {
   if (!input || typeof input !== 'object') return invalid();
   const v = input as MetricTracking;
+  const dailySleepQuality = v.dailySleepQuality === undefined
+    ? previous?.dailySleepQuality : v.dailySleepQuality;
+  if (dailySleepQuality !== undefined && typeof dailySleepQuality !== 'boolean') return invalid();
   if (
     v.version !== 1 ||
     !Array.isArray(v.activeIds) ||
@@ -219,6 +223,7 @@ export function validateMetricTracking(
     ...(hiddenBuiltinIds === undefined
       ? {}
       : { hiddenBuiltinIds: [...hiddenBuiltinIds] }),
+    ...(dailySleepQuality === undefined ? {} : { dailySleepQuality }),
     activeIds: v.activeIds.filter(
       (id) =>
         id !== 'mood' &&

@@ -1,5 +1,6 @@
 // src/forum/services/forum-topic-watchers.service.ts
 
+import { forumUnreadChanges } from '../unread-changes';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ForumTopicWatcher } from '../entities/forum-topic-watcher.entity';
@@ -55,6 +56,7 @@ export class ForumTopicWatchersService {
       },
     );
 
+    forumUnreadChanges.next(userId);
     return {
       success: true,
       generatedMaps: result.generatedMaps,
@@ -67,6 +69,7 @@ export class ForumTopicWatchersService {
       topicId,
     });
 
+    forumUnreadChanges.next(userId);
     return { success: true };
   }
 

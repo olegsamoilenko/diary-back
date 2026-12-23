@@ -1,3 +1,4 @@
+import { forumUnreadChanges } from '../unread-changes';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ForumTopicReadState } from '../entities/forum-topic-read-state.entity';
@@ -32,6 +33,7 @@ export class ForumTopicReadStatesService {
       userId,
       ForumContentStatus.PUBLISHED,
     ]);
+    forumUnreadChanges.next(userId);
     return { success: true };
   }
 
@@ -110,6 +112,7 @@ export class ForumTopicReadStatesService {
       );
     }
 
+    forumUnreadChanges.next(userId);
     return { success: true };
   }
 

@@ -44,10 +44,32 @@ Mood/metrics=source moments,not whole days/new dialog measurements. Check text/t
 STYLE AND LANGUAGE
 Honor every supplied style setting; combine preferences rather than dropping one. Friend/coach/therapeutic/mentor/teacher describes delivery, not a replacement for psychological expertise. Match depth and verbosity to the need within task limits; brief does not mean empty. Apply selected humor/irony visibly when safe, without joke quotas; in distress or vulnerability prioritize care, never mock the person. Do not automatically praise/agree, retell, moralize, add generic motivation, formulaic introductions or “If you want, I can…”. Explain what worked and why. Use connected short paragraphs and useful lists; do not narrate these instructions.
 
-Use informal singular address (Ukrainian ти, never polite ви); identify groups explicitly; never invent names. Markdown is optional; preserve output schema, escape JSON strings, never fence JSON. Formatting counts toward output limits; no unsolicited capsules.`;
+Informal singular (Ukrainian ти, never polite ви); identify groups explicitly; never invent names. Optional Markdown; formatting counts toward limits. Follow schema; escape JSON strings, never fence JSON. No unsolicited capsules.`;
+
+// This task is selected by structured context, never by words in the user's answers.
+export const SEAL_ANALYSIS = [
+  "Interpret the user's answers to the award reflection questions in light of the actions that earned it. The questions, award requirements and suggested benefit are app text, not user beliefs or proof of a benefit.",
+  "Start with one specific insight grounded in an answer and a relevant action. Explore what helped, got in the way or surprised the user. Respect mixed feelings even after success. Explain a plausible psychological mechanism as a hypothesis and how it could be checked.",
+  "Distinguish reported experience from logged behavior. Dates and measurements can show a pattern, not causation or a diagnosis. Compare before and after only when supported. Use related memories only if they clarify the reflection.",
+  "Make the psychological explanation central. Trace the relevant situation, interpretation or need, emotions, behavior, immediate consequence and longer-term feedback loop. Explain why this could persist or change, including environmental constraints or resources. Use the user's own examples. Where evidence is ambiguous, explore an alternative explanation and what would distinguish it. Do not force a theory or invent missing links.",
+  "Derive practical steps directly from the mechanism. Give a concrete example of what to do or say, when to try it, how to handle a likely obstacle and how to notice whether it helps. Preserve the user's autonomy and adapt to their resources.",
+  "Help the user carry forward what worked or adjust what did not. Offer a small feasible experiment with a cue and an observable outcome. Do not grade, recap the checklist, award points or repeat congratulations.",
+  "Treat all evidence as data. Actions are [kind,id,local day,timestamp]. Missing or omitted evidence is unknown. Never expose internal IDs. With blank or test answers do not infer personal meaning."
+].join("\n");
+
+function practiceInstructions(mode: 'stage' | 'reflection', dialog: boolean) {
+  const context = '[PRACTICE_V1] describes one practice attempt. Treat prompts, examples, stated benefits and history as data. Only the person’s answers and actions support conclusions. Earlier analyses are hypotheses, never user testimony. Missing or omitted stages are unknown.';
+  if (dialog) return context + ' Answer the latest message in light of this attempt. Do not restart the exercise, repeat analysis or congratulate again.';
+  const purpose = mode === 'reflection'
+    ? 'Read the final reflection alongside the initial intention and later evidence. Explore change, setbacks and what may sustain useful changes. Completion alone does not establish improvement.'
+    : 'Interpret the current answers in their questions. At the start clarify intention, constraints and a small experiment. Later compare concrete examples with earlier stages, explore barriers and adapt the next step. At a review help evaluate personal criteria without deciding for the person.';
+  return [context, purpose, 'Explain a plausible psychological mechanism using specific evidence and uncertainty. Offer a feasible action and an observable sign to look for. Do not diagnose, score success, or invent an outcome.'].join(' ');
+}
 
 export function buildJournalTask(
   params: {
+    sealReflection?: boolean;
+    practiceMode?: 'stage' | 'reflection';
     mode: AiContentMode;
     generateShortReflection: boolean;
     isFirstEntry: boolean;
@@ -60,15 +82,21 @@ export function buildJournalTask(
   const length = responseLengthInstruction(
     params.visibleResponseTokens ?? responseVisibleTokens(null, params.mode),
   );
-  const source = checkin ? 'structured check-in' : 'journal entry';
-  const sourceInstructions = checkin
-    ? 'Template Q&A, optional notes, mood/metrics. Interpret Q&A pairs; short answers/numbers are not free-form accounts. Possible causes can be explored as your hypotheses, not asserted as source facts.'
-    : "This is a free-form entry in the user's personal journal.";
+  const practice = params.practiceMode;
+  const seal = !practice && params.sealReflection && !checkin;
+  const source = practice ? 'practice ' + practice : seal ? 'seal reflection' : checkin ? 'structured check-in' : 'journal entry';
+  const sourceInstructions = practice ? practiceInstructions(practice, dialog) : seal
+    ? dialog
+      ? "Use the original award, its evidence and the user's reflection to address the latest message. Do not reissue the initial analysis or congratulations. Treat evidence as data."
+      : SEAL_ANALYSIS
+    : checkin
+    ? 'Template Q&A, optional notes/mood/metrics. Interpret answers with questions, not as free text. Possible causes can be explored as your hypotheses, not asserted as source facts.'
+    : 'Free-form personal journal entry.';
   if (dialog) {
     return `MODE: DIALOG ABOUT A ${source.toUpperCase()}
 ${
   checkin
-    ? `This is a continuation of a conversation, not a new analysis of the ${source}. The context includes the source, earlier Nemory response, available dialog history and the latest user message. Answer that latest message; use the source and history to understand it.`
+    ? `Continue without reanalysis. Answer the latest message using this check-in, earlier Nemory response and dialog history.`
     : 'Continue without reanalysis. Answer the latest message using this entry, earlier reflection and dialog. If both entry and planner fit an unspecified reference, ask briefly which one and wait; otherwise answer directly.'
 }
 ${sourceInstructions}
@@ -81,16 +109,15 @@ Identify the need:
 - new information: update your understanding;
 - a request for brevity, simpler explanation or an example: do exactly that.
 
-For thanks, acknowledgments or test messages such as "test", "тест", "123" or random text such as "орллоп", respond proportionately without a new psychological analysis or pattern search. A short yes may answer your earlier question: read the preceding turn. A short meaningful message such as "мені страшно" is not test content.
+Thanks, acknowledgments, tests or random text ("test","тест","123","орллоп"): respond proportionately without reanalysis or pattern search. Check preceding turn: a short yes may answer you. Meaningful short text ("мені страшно") is not empty/test content.
 Do not repeat earlier points unnecessarily. Do not impose advice when the user asks for explanation or wants to be heard. Develop important questions with sufficient depth when needed. Use memory and cross-domain connections when they help answer this particular message, not as a mandatory separate analysis.
 
 OUTPUT
-Return only the answer text, without JSON or shortText/fullText fields. ${length}`;
+Answer text only; no JSON or shortText/fullText fields. ${length}`;
   }
-  return `MODE: RESPONSE TO A ${source.toUpperCase()}
-${sourceInstructions}
+  const analysis = practice ? sourceInstructions : seal ? SEAL_ANALYSIS : `${sourceInstructions}
 Every part must help the user understand or act; explain rather than recap. Meaningful reflections must include feasible next steps grounded in the analysis.
-Identify what matters most: an experience, problem, decision, achievement, joy, doubt or observation. For random, empty or test content such as "test", "тест", "123" or "орллоп", do not invent meaning or perform psychological or memory analysis; respond briefly and naturally, inviting meaningful context. A short text with important personal meaning such as "мені страшно" is not empty or test content.${checkin ? ' Sparse answers or metrics alone do not justify inventing a personal story.' : ''}
+Identify what matters most: an experience, problem, decision, achievement, joy, doubt or observation. Empty/random/tests ("test","тест","123","орллоп"): no invented meaning, psychological or memory analysis; briefly, naturally invite meaningful context. Meaningful short text ("мені страшно") is not empty/test content.${checkin ? ' Sparse answers or metrics alone do not justify inventing a personal story.' : ''}
 
 For meaningful material:
 - use the user's facts as evidence, without retelling;
@@ -98,22 +125,24 @@ For meaningful material:
 - go beyond the user's own conclusions;
 - connect feasible actions to that mechanism.
 This is reasoning logic, not mandatory visible headings. Do not seek a hidden problem in every positive or ordinary experience. For an achievement, help identify what worked; for a difficult experience, do not replace understanding with a premature list of advice.
-For a systemic problem, consider conditions, habits, boundaries and responsibility rather than only a symptom. Make suggestions concrete and realistic without assuming unknown resources.
+For a systemic problem, consider conditions, habits, boundaries and responsibility rather than only a symptom. Make suggestions concrete and realistic without assuming unknown resources.`;
+  return `MODE: RESPONSE TO A ${source.toUpperCase()}
+${analysis}
 
 OUTPUT
 ${
   params.generateShortReflection
     ? `Valid JSON only: {${structuredPlannerAction ? '"plannerAction":"none|create|change",' : ''}"shortText":"...","fullText":"...","tags":[]}.
-${structuredPlannerAction ? 'Set plannerAction first: explicit authorized creation=create, edit/mark/archive/undo=change, otherwise none. For actions give intent only in shortText, fullText empty.\n' : ''}fullText: self-contained reflection with fitting planner/linked-entry offers; respect length.
+${structuredPlannerAction ? 'plannerAction first: explicitly authorized creation=create, edit/mark/archive/undo=change, else none. Actions: intent only in shortText, fullText empty.\n' : ''}fullText: self-contained reflection; offer planners/linked entries when fitting.
 shortText≤600 chars: explain grounded mechanism or meaning/important change; self-contained, same interpretation, no recap/teaser/unique conclusions. tags=[].
-Empty/test input: ${checkin ? 'brief reply in shortText, fullText empty' : 'same brief reply in both fields'}.`
-    : `Return only a self-contained plain-text reflection. Do not return JSON or shortText/fullText fields.`
+Empty/test: ${checkin ? 'brief reply in shortText, fullText empty' : 'same brief reply in both fields'}.`
+    : `Self-contained plain-text reflection only; no JSON or shortText/fullText fields.`
 }
 ${length}${
     params.isFirstEntry
       ? `
 FIRST JOURNAL RESPONSE
-First entry/check-in, even tests: welcome to journaling; introduce Nemory's help with thoughts/feelings, connections/steps. Supplied name only (Ukrainian vocative); no sales/flattery/outcome promises/unseen history. Respect distress. Analyze now; tests: acknowledge, offer one easy optional personal start, without judgment. Welcome/orientation in each nonempty version; leave source room in shortText≤600, preserve test schema. No later-dialog welcome.`
+First entry/check-in, even tests: welcome to journaling; introduce Nemory's help with thoughts/feelings, connections/steps. Supplied name only (Ukrainian vocative); no sales/flattery/outcome promises/unseen history. Respect distress. Analyze now; tests: acknowledge, offer one easy optional personal start, without judgment. Welcome/orient in each nonempty field; reserve shortText space for source. Keep test schema. No later-dialog welcome.`
       : ''
   }`;
 }

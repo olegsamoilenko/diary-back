@@ -88,9 +88,9 @@ function valid(section: Section, key: string, value: unknown) {
     if (key === 'order')
       return (
         Array.isArray(value) &&
-        value.length === tabs.length &&
-        new Set(value).size === tabs.length &&
-        value.every((id) => typeof id === 'string' && tabs.includes(id))
+        value.length === tabs.length + Number(value.includes('my-journey')) &&
+        new Set(value).size === value.length &&
+        value.every((id) => typeof id === 'string' && (id === 'my-journey' || tabs.includes(id)))
       );
     return (
       tabs.includes(key) && key !== 'settings' && typeof value === 'boolean'
