@@ -262,7 +262,9 @@ export class SubscriptionsService {
         aiSource: canEnableDefaultAi
           ? (aiAccess?.source ?? 'SUBSCRIPTION')
           : 'NONE',
-        ...(subscription?.metadata?.webInvite ? { inviteCredits: purchasedCredits?.total ?? 0 } : {}),
+        ...(subscription?.metadata?.webInvite
+          ? { inviteCredits: purchasedCredits?.total ?? 0 }
+          : {}),
         purchasedBalance: purchasedCredits
           ? purchasedCredits.remaining - purchasedCredits.debt
           : null,
@@ -2154,10 +2156,13 @@ export class SubscriptionsService {
 
     // Invitations grant a context tier for a fixed term. Their only AI
     // allowance is the wallet, checked separately by buildEffectiveAiAccess.
-    if (subscription.source === SubscriptionSource.MANUAL &&
-        subscription.metadata?.webInvite &&
-        subscription.billingStatus === SubscriptionBillingStatus.ACTIVE &&
-        subscription.expiryTime && new Date(subscription.expiryTime) > now) {
+    if (
+      subscription.source === SubscriptionSource.MANUAL &&
+      subscription.metadata?.webInvite &&
+      subscription.billingStatus === SubscriptionBillingStatus.ACTIVE &&
+      subscription.expiryTime &&
+      new Date(subscription.expiryTime) > now
+    ) {
       return SubscriptionAccessReason.NONE;
     }
 

@@ -33,7 +33,15 @@ it('one concurrent winner per owner, retry after failure, no repeat after succes
   expect(await claim()).toBeUndefined();
   expect(await claim(2)).toBeDefined();
   expect(await claim(2, 'fake')).toBeUndefined();
-  for (const event of ['victory','reflectAct','senseAct','steadyPractice','followThrough','intentionalWeek','alignedDays']) {
+  for (const event of [
+    'victory',
+    'reflectAct',
+    'senseAct',
+    'steadyPractice',
+    'followThrough',
+    'intentionalWeek',
+    'alignedDays',
+  ]) {
     expect((await claim(2, event))?.event).toBe(event);
   }
 });

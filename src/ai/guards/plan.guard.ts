@@ -40,22 +40,26 @@ export function isCoveredJournalIndex(request: object) {
   return coveredIndexes.has(request);
 }
 
-function validIndexMessage(message: {content?: string} | undefined) {
-  return typeof message?.content === 'string' && !!message.content.trim() && message.content.length <= 24000;
+function validIndexMessage(message: { content?: string } | undefined) {
+  return (
+    typeof message?.content === 'string' &&
+    !!message.content.trim() &&
+    message.content.length <= 24000
+  );
 }
 
 function coverJournalIndex(context: ExecutionContext, planId?: string | null) {
   if (
-    (planId !== BasePlanIds.LITE_M1 &&
-      planId !== BasePlanIds.BASE_M1 &&
-      planId !== BasePlanIds.PRO_M1)
+    planId !== BasePlanIds.LITE_M1 &&
+    planId !== BasePlanIds.BASE_M1 &&
+    planId !== BasePlanIds.PRO_M1
   )
     return false;
   const handler = context.getHandler?.();
   if (!handler || Reflect.getMetadata(EMBEDDING_INDEX_ROUTE, handler) !== true)
     return false;
   if (context.getType() === 'ws') {
-    const message = context.switchToWs().getData<{content?: string}>();
+    const message = context.switchToWs().getData<{ content?: string }>();
     if (!validIndexMessage(message)) return false;
     coveredIndexes.add(message);
     return true;
@@ -501,7 +505,8 @@ export class PlanGuard implements CanActivate {
       Reflect.getMetadata(EMBEDDING_INDEX_ROUTE, handler) === true &&
       (context.getType() === 'ws'
         ? validIndexMessage(context.switchToWs().getData())
-        : !!body && typeof body === 'object' &&
+        : !!body &&
+          typeof body === 'object' &&
           (body as Record<string, unknown>).indexingOnly === true);
     if (
       indexingOnly &&

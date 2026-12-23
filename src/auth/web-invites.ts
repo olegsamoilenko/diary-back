@@ -134,13 +134,11 @@ export class WebInvitesController {
     @Req() req: { user: { id: number } },
   ) {
     const code = randomBytes(18).toString('hex').toUpperCase();
-    await this.db
-      .getRepository(WebInvite)
-      .insert({
-        ...inviteTerms(body),
-        createdBy: req.user.id,
-        digest: digest(code),
-      });
+    await this.db.getRepository(WebInvite).insert({
+      ...inviteTerms(body),
+      createdBy: req.user.id,
+      digest: digest(code),
+    });
     return { code: code.match(/.{6}/g)!.join('-') };
   }
   @Post('manage')

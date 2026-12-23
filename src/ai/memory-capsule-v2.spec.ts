@@ -1192,7 +1192,9 @@ describe('AiService memory capsule V2 normalization', () => {
       });
       expect(task).toContain('≤~600 visible tokens');
       expect(task).toContain('no minimum');
-      expect(task).toContain('Return only the answer text');
+      expect(task).toContain(
+        'Answer text only; no JSON or shortText/fullText fields.',
+      );
     }
   });
 

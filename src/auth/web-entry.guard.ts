@@ -287,26 +287,31 @@ export class WebEntryGuard implements CanActivate {
     };
     const turn = ws.getData<WebTurn & { expectedUserId?: number }>();
     const handler = context.getHandler?.();
-    const usesExpectedUserId = handler && (
-      Reflect.getMetadata('webPeriodic', handler) === true ||
-      Reflect.getMetadata('webConversation', handler) === true
-    );
+    const usesExpectedUserId =
+      handler &&
+      (Reflect.getMetadata('webPeriodic', handler) === true ||
+        Reflect.getMetadata('webConversation', handler) === true);
     const capsule =
       handler && Reflect.getMetadata('webDialogCapsule', handler) === true;
-    const sealQuery = handler && Reflect.getMetadata('webSealQuery',handler) === true;
+    const sealQuery =
+      handler && Reflect.getMetadata('webSealQuery', handler) === true;
     const owner = sealQuery
-      ? turn && typeof turn.content === 'string' && turn.content.trim() && turn.content.length <= 32000
-        && Object.keys(turn).every(k => k === 'owner' || k === 'content')
-        ? turn.owner : undefined
-      : capsule
-      ? validWebCapsule(ws.getData<WebDialogCapsule>())
+      ? turn &&
+        typeof turn.content === 'string' &&
+        turn.content.trim() &&
+        turn.content.length <= 32000 &&
+        Object.keys(turn).every((k) => k === 'owner' || k === 'content')
         ? turn.owner
         : undefined
-      : usesExpectedUserId
-        ? turn?.expectedUserId
-        : validTurn(turn)
+      : capsule
+        ? validWebCapsule(ws.getData<WebDialogCapsule>())
           ? turn.owner
-          : undefined;
+          : undefined
+        : usesExpectedUserId
+          ? turn?.expectedUserId
+          : validTurn(turn)
+            ? turn.owner
+            : undefined;
     if (session.used || !owner || owner !== session.owner) return false;
     session.used = true;
     try {

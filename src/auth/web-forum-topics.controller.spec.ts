@@ -42,7 +42,12 @@ function setup() {
   };
   const deps = [
     {
-      getTopicById: jest.fn(async () => ({ topic, comments: [{ ...topic, id: 'c', status: 'removed_by_author', content: 'hidden' }] })),
+      getTopicById: jest.fn(async () => ({
+        topic,
+        comments: [
+          { ...topic, id: 'c', status: 'removed_by_author', content: 'hidden' },
+        ],
+      })),
       createTopic: jest.fn(async () => ({ id: 'created', authorId: 7 })),
       updateTopic: jest.fn(),
       deleteTopic: jest.fn(),
@@ -91,7 +96,12 @@ it('publishes through the mobile service as the paired owner and returns only th
   const { api, deps } = setup();
   await api.postingStatus(req);
   expect(deps[9].isUserRestricted).toHaveBeenCalledWith(7);
-  const topic = { title: 'Topic', content: 'Test discussion', categoryId: 'c', type: 'discussion' } as Parameters<typeof api.create>[1];
+  const topic = {
+    title: 'Topic',
+    content: 'Test discussion',
+    categoryId: 'c',
+    type: 'discussion',
+  } as Parameters<typeof api.create>[1];
   await expect(api.create(req, topic)).resolves.toEqual({ id: 'created' });
   expect(deps[0].createTopic).toHaveBeenCalledWith(7, topic);
 });
@@ -162,25 +172,42 @@ it('uses existing moderation, reply, editing, translation and report services', 
 });
 
 it('pages in both directions with Android limits and scopes jumps to this topic', async () => {
-  const {api,deps}=setup();
-  const svc=deps[2];
-  const parentId='dcff3609-9163-4b59-83ce-79a4be71fd41';
-  for(const direction of ['before','after']){
-    const before=direction==='before';
-    await api.page(req,'t',{direction,cursor:'cursor'});
-    expect(before?svc.getRootCommentsBeforePage:svc.getRootCommentsPage).toHaveBeenCalledWith({
-      topicId:'t',userId:7,cursor:'cursor',rootLimit:before?10:5,replyPreviewLimit:5,
+  const { api, deps } = setup();
+  const svc = deps[2];
+  const parentId = 'dcff3609-9163-4b59-83ce-79a4be71fd41';
+  for (const direction of ['before', 'after']) {
+    const before = direction === 'before';
+    await api.page(req, 't', { direction, cursor: 'cursor' });
+    expect(
+      before ? svc.getRootCommentsBeforePage : svc.getRootCommentsPage,
+    ).toHaveBeenCalledWith({
+      topicId: 't',
+      userId: 7,
+      cursor: 'cursor',
+      rootLimit: before ? 10 : 5,
+      replyPreviewLimit: 5,
     });
-    await api.page(req,'t',{direction,cursor:'cursor',parentId});
-    expect(before?svc.getRepliesBeforePage:svc.getRepliesPage).toHaveBeenCalledWith({
-      parentId,userId:7,cursor:'cursor',limit:10,
+    await api.page(req, 't', { direction, cursor: 'cursor', parentId });
+    expect(
+      before ? svc.getRepliesBeforePage : svc.getRepliesPage,
+    ).toHaveBeenCalledWith({
+      parentId,
+      userId: 7,
+      cursor: 'cursor',
+      limit: 10,
     });
   }
-  await api.page(req,'t',{direction:'context',target:parentId});
+  await api.page(req, 't', { direction: 'context', target: parentId });
   expect(svc.getCommentContext).toHaveBeenCalledWith({
-    userId:7,commentId:parentId,rootAroundLimit:5,repliesAroundLimit:5,replyPreviewLimit:5,
+    userId: 7,
+    commentId: parentId,
+    rootAroundLimit: 5,
+    repliesAroundLimit: 5,
+    replyPreviewLimit: 5,
   });
   svc.visibleTopicComment.mockResolvedValueOnce(null as any);
-  await expect(api.page(req,'other',{direction:'context',target:parentId})).rejects.toThrow();
+  await expect(
+    api.page(req, 'other', { direction: 'context', target: parentId }),
+  ).rejects.toThrow();
   expect(svc.getCommentContext).toHaveBeenCalledTimes(1);
 });

@@ -31,6 +31,7 @@ import { CreateForumCommentDto } from '../forum/dto/create-forum-comment.dto';
 import { UpdateForumCommentDto } from '../forum/dto/update-forum-comment.dto';
 import { UpdateForumTopicDto } from '../forum/dto/update-forum-topic.dto';
 import { CreateForumReportDto } from '../forum/dto/create-forum-report.dto';
+import { ForumContentStatus } from '../forum/types/forum-content-status.enum';
 import type { ForumComment } from '../forum/entities/forum-comment.entity';
 import type { ForumTopic } from '../forum/entities/forum-topic.entity';
 
@@ -60,7 +61,7 @@ function postFields(
     likedByMe,
     status,
     own: authorId === owner,
-    content: status === 'published' ? content : '',
+    content: status === ForumContentStatus.PUBLISHED ? content : '',
     unknown: !authorId || !authorProfile,
     username: authorProfile?.username?.trim(),
     avatarUrl: authorProfile?.avatarUrl,
@@ -78,9 +79,22 @@ type CommentPage = {
 };
 
 function projectPage(page: CommentPage, user: number, authorId: number | null) {
-  const { comments, rootPagination, repliesPaginationByParentId, cursor, beforeCursor, hasMoreBefore, hasMore } = page;
+  const {
+    comments,
+    rootPagination,
+    repliesPaginationByParentId,
+    cursor,
+    beforeCursor,
+    hasMoreBefore,
+    hasMore,
+  } = page;
   return {
-    rootPagination, repliesPaginationByParentId, cursor, beforeCursor, hasMoreBefore, hasMore,
+    rootPagination,
+    repliesPaginationByParentId,
+    cursor,
+    beforeCursor,
+    hasMoreBefore,
+    hasMore,
     comments: comments.map((item) => ({
       ...postFields(item, user),
       parentCommentId: item.parentCommentId,
@@ -166,33 +180,67 @@ export class WebForumTopicsController {
   async page(
     @Req() { mediaOwner: userId }: Session,
     @Param('id', ParseUUIDPipe) topicId: string,
-    @Body() body: { direction?: string; cursor?: string; parentId?: string; target?: string },
+    @Body()
+    body: {
+      direction?: string;
+      cursor?: string;
+      parentId?: string;
+      target?: string;
+    },
   ) {
     const { direction, cursor, parentId, target } = body ?? {};
     const before = direction === 'before';
-    if (direction !== 'context' && !before && direction !== 'after') throw new BadRequestException();
-    if (cursor != null && (typeof cursor !== 'string' || cursor.length > 512)) throw new BadRequestException();
+    if (direction !== 'context' && !before && direction !== 'after')
+      throw new BadRequestException();
+    if (cursor != null && (typeof cursor !== 'string' || cursor.length > 512))
+      throw new BadRequestException();
     const author = await this.comments.visibleTopicAuthor(topicId);
     const project = (page: CommentPage) => projectPage(page, userId, author);
     if (direction === 'context') {
-      if (!target || !isUUID(target) || !(await this.comments.visibleTopicComment(topicId, userId, target)))
+      if (
+        !target ||
+        !isUUID(target) ||
+        !(await this.comments.visibleTopicComment(topicId, userId, target))
+      )
         throw new BadRequestException();
-      return project(await this.comments.getCommentContext({
-        userId, commentId: target, rootAroundLimit: 5, repliesAroundLimit: 5, replyPreviewLimit: 5,
-      }));
+      return project(
+        await this.comments.getCommentContext({
+          userId,
+          commentId: target,
+          rootAroundLimit: 5,
+          repliesAroundLimit: 5,
+          replyPreviewLimit: 5,
+        }),
+      );
     }
     if (parentId != null) {
       if (!isUUID(parentId)) throw new BadRequestException();
-      const parent = await this.comments.visibleTopicComment(topicId, userId, parentId);
+      const parent = await this.comments.visibleTopicComment(
+        topicId,
+        userId,
+        parentId,
+      );
       if (!parent || parent.parentCommentId) throw new BadRequestException();
       const params = { parentId, userId, cursor, limit: 10 };
-      return project(before ? await this.comments.getRepliesBeforePage(params)
-        : await this.comments.getRepliesPage(params));
+      return project(
+        before
+          ? await this.comments.getRepliesBeforePage(params)
+          : await this.comments.getRepliesPage(params),
+      );
     }
     if (!cursor) throw new BadRequestException();
-    const params = { topicId, userId, cursor, rootLimit: before ? 10 : 5, replyPreviewLimit: 5 };
-    return project(before ? await this.comments.getRootCommentsBeforePage(params)
-      : await this.comments.getRootCommentsPage(params));
+    const params = {
+      topicId,
+      userId,
+      cursor,
+      rootLimit: before ? 10 : 5,
+      replyPreviewLimit: 5,
+    };
+    return project(
+      before
+        ? await this.comments.getRootCommentsBeforePage(params)
+        : await this.comments.getRootCommentsPage(params),
+    );
   }
 
   @Post(':id/action')
@@ -292,8 +340,13 @@ export class WebForumTopicsController {
     if (commentId) {
       if (!isUUID(commentId)) throw new BadRequestException();
       await this.comments.visibleTopicAuthor(id);
-      const comment = await this.comments.visibleTopicComment(id, user, commentId);
-      if (!comment || comment.status !== 'published') throw new BadRequestException();
+      const comment = await this.comments.visibleTopicComment(
+        id,
+        user,
+        commentId,
+      );
+      if (!comment || comment.status !== ForumContentStatus.PUBLISHED)
+        throw new BadRequestException();
       return this.translations.translateManyAndCache({
         targetLang,
         items: [

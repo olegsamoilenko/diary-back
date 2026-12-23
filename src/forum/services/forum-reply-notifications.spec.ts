@@ -97,12 +97,15 @@ describe('personal reply pushes', () => {
     const x = setup();
     x.tokens.find.mockResolvedValue([]);
     const deliveries = await x.service.sendNewCommentPushNotifications({
-      ...x.params, replyToCommentId: 'direct',
+      ...x.params,
+      replyToCommentId: 'direct',
     });
-    expect(deliveries).toEqual(expect.arrayContaining([
-      expect.objectContaining({ userId: 2, reply: true, commentId: 'new' }),
-      expect.objectContaining({ userId: 3, reply: false, commentId: 'new' }),
-    ]));
+    expect(deliveries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ userId: 2, reply: true, commentId: 'new' }),
+        expect.objectContaining({ userId: 3, reply: false, commentId: 'new' }),
+      ]),
+    );
     expect(deliveries).toHaveLength(2);
     expect(x.send).not.toHaveBeenCalled();
   });

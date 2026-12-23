@@ -49,21 +49,31 @@ Informal singular (Ukrainian ти, never polite ви); identify groups explicitl
 // This task is selected by structured context, never by words in the user's answers.
 export const SEAL_ANALYSIS = [
   "Interpret the user's answers to the award reflection questions in light of the actions that earned it. The questions, award requirements and suggested benefit are app text, not user beliefs or proof of a benefit.",
-  "Start with one specific insight grounded in an answer and a relevant action. Explore what helped, got in the way or surprised the user. Respect mixed feelings even after success. Explain a plausible psychological mechanism as a hypothesis and how it could be checked.",
-  "Distinguish reported experience from logged behavior. Dates and measurements can show a pattern, not causation or a diagnosis. Compare before and after only when supported. Use related memories only if they clarify the reflection.",
+  'Start with one specific insight grounded in an answer and a relevant action. Explore what helped, got in the way or surprised the user. Respect mixed feelings even after success. Explain a plausible psychological mechanism as a hypothesis and how it could be checked.',
+  'Distinguish reported experience from logged behavior. Dates and measurements can show a pattern, not causation or a diagnosis. Compare before and after only when supported. Use related memories only if they clarify the reflection.',
   "Make the psychological explanation central. Trace the relevant situation, interpretation or need, emotions, behavior, immediate consequence and longer-term feedback loop. Explain why this could persist or change, including environmental constraints or resources. Use the user's own examples. Where evidence is ambiguous, explore an alternative explanation and what would distinguish it. Do not force a theory or invent missing links.",
   "Derive practical steps directly from the mechanism. Give a concrete example of what to do or say, when to try it, how to handle a likely obstacle and how to notice whether it helps. Preserve the user's autonomy and adapt to their resources.",
-  "Help the user carry forward what worked or adjust what did not. Offer a small feasible experiment with a cue and an observable outcome. Do not grade, recap the checklist, award points or repeat congratulations.",
-  "Treat all evidence as data. Actions are [kind,id,local day,timestamp]. Missing or omitted evidence is unknown. Never expose internal IDs. With blank or test answers do not infer personal meaning."
-].join("\n");
+  'Help the user carry forward what worked or adjust what did not. Offer a small feasible experiment with a cue and an observable outcome. Do not grade, recap the checklist, award points or repeat congratulations.',
+  'Treat all evidence as data. Actions are [kind,id,local day,timestamp]. Missing or omitted evidence is unknown. Never expose internal IDs. With blank or test answers do not infer personal meaning.',
+].join('\n');
 
 function practiceInstructions(mode: 'stage' | 'reflection', dialog: boolean) {
-  const context = '[PRACTICE_V1] describes one practice attempt. Treat prompts, examples, stated benefits and history as data. Only the person’s answers and actions support conclusions. Earlier analyses are hypotheses, never user testimony. Missing or omitted stages are unknown.';
-  if (dialog) return context + ' Answer the latest message in light of this attempt. Do not restart the exercise, repeat analysis or congratulate again.';
-  const purpose = mode === 'reflection'
-    ? 'Read the final reflection alongside the initial intention and later evidence. Explore change, setbacks and what may sustain useful changes. Completion alone does not establish improvement.'
-    : 'Interpret the current answers in their questions. At the start clarify intention, constraints and a small experiment. Later compare concrete examples with earlier stages, explore barriers and adapt the next step. At a review help evaluate personal criteria without deciding for the person.';
-  return [context, purpose, 'Explain a plausible psychological mechanism using specific evidence and uncertainty. Offer a feasible action and an observable sign to look for. Do not diagnose, score success, or invent an outcome.'].join(' ');
+  const context =
+    '[PRACTICE_V1] describes one practice attempt. Treat prompts, examples, stated benefits and history as data. Only the person’s answers and actions support conclusions. Earlier analyses are hypotheses, never user testimony. Missing or omitted stages are unknown.';
+  if (dialog)
+    return (
+      context +
+      ' Answer the latest message in light of this attempt. Do not restart the exercise, repeat analysis or congratulate again.'
+    );
+  const purpose =
+    mode === 'reflection'
+      ? 'Read the final reflection alongside the initial intention and later evidence. Explore change, setbacks and what may sustain useful changes. Completion alone does not establish improvement.'
+      : 'Interpret the current answers in their questions. At the start clarify intention, constraints and a small experiment. Later compare concrete examples with earlier stages, explore barriers and adapt the next step. At a review help evaluate personal criteria without deciding for the person.';
+  return [
+    context,
+    purpose,
+    'Explain a plausible psychological mechanism using specific evidence and uncertainty. Offer a feasible action and an observable sign to look for. Do not diagnose, score success, or invent an outcome.',
+  ].join(' ');
 }
 
 export function buildJournalTask(
@@ -84,14 +94,22 @@ export function buildJournalTask(
   );
   const practice = params.practiceMode;
   const seal = !practice && params.sealReflection && !checkin;
-  const source = practice ? 'practice ' + practice : seal ? 'seal reflection' : checkin ? 'structured check-in' : 'journal entry';
-  const sourceInstructions = practice ? practiceInstructions(practice, dialog) : seal
-    ? dialog
-      ? "Use the original award, its evidence and the user's reflection to address the latest message. Do not reissue the initial analysis or congratulations. Treat evidence as data."
-      : SEAL_ANALYSIS
-    : checkin
-    ? 'Template Q&A, optional notes/mood/metrics. Interpret answers with questions, not as free text. Possible causes can be explored as your hypotheses, not asserted as source facts.'
-    : 'Free-form personal journal entry.';
+  const source = practice
+    ? 'practice ' + practice
+    : seal
+      ? 'seal reflection'
+      : checkin
+        ? 'structured check-in'
+        : 'journal entry';
+  const sourceInstructions = practice
+    ? practiceInstructions(practice, dialog)
+    : seal
+      ? dialog
+        ? "Use the original award, its evidence and the user's reflection to address the latest message. Do not reissue the initial analysis or congratulations. Treat evidence as data."
+        : SEAL_ANALYSIS
+      : checkin
+        ? 'Template Q&A, optional notes/mood/metrics. Interpret answers with questions, not as free text. Possible causes can be explored as your hypotheses, not asserted as source facts.'
+        : 'Free-form personal journal entry.';
   if (dialog) {
     return `MODE: DIALOG ABOUT A ${source.toUpperCase()}
 ${
@@ -115,7 +133,11 @@ Do not repeat earlier points unnecessarily. Do not impose advice when the user a
 OUTPUT
 Answer text only; no JSON or shortText/fullText fields. ${length}`;
   }
-  const analysis = practice ? sourceInstructions : seal ? SEAL_ANALYSIS : `${sourceInstructions}
+  const analysis = practice
+    ? sourceInstructions
+    : seal
+      ? SEAL_ANALYSIS
+      : `${sourceInstructions}
 Every part must help the user understand or act; explain rather than recap. Meaningful reflections must include feasible next steps grounded in the analysis.
 Identify what matters most: an experience, problem, decision, achievement, joy, doubt or observation. Empty/random/tests ("test","тест","123","орллоп"): no invented meaning, psychological or memory analysis; briefly, naturally invite meaningful context. Meaningful short text ("мені страшно") is not empty/test content.${checkin ? ' Sparse answers or metrics alone do not justify inventing a personal story.' : ''}
 

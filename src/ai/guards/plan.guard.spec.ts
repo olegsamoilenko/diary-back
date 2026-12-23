@@ -139,10 +139,10 @@ describe('PlanGuard', () => {
       else await expect(guard.canActivate(context)).rejects.toThrow();
       expect(isCoveredJournalIndex(req)).toBe(allowed);
       const ws = wsContext(167);
-      const message = {owner:167,content:'saved'};
+      const message = { owner: 167, content: 'saved' };
       const socket = ws.switchToWs();
       ws.getHandler = () => handler;
-      ws.switchToWs = () => ({...socket,getData:()=>message});
+      ws.switchToWs = () => ({ ...socket, getData: () => message });
       await expect(guard.canActivate(ws)).resolves.toBe(allowed);
       expect(isCoveredJournalIndex(message)).toBe(allowed);
       ws.getHandler = () => () => {};

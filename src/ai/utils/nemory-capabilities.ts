@@ -1,6 +1,7 @@
 import { NEMORY_UI_LABELS } from './nemory-ui-labels.generated';
 
-const MY_JOURNEY = 'My Journey: levels=points+active days; stamps=achievement tiers; badges=completed challenges. Explore activity and streak patterns, never judge worth. Briefly congratulate only appropriate NEW milestones outside distress.';
+const MY_JOURNEY =
+  'My Journey: levels=points+active days; stamps=achievement tiers; badges=completed challenges. Explore activity and streak patterns, never judge worth. Briefly congratulate only appropriate NEW milestones outside distress.';
 
 /** Same base-language and English fallback as the mobile UI catalog. */
 export function nemoryUiLabels(locale?: string | null) {

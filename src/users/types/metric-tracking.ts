@@ -126,9 +126,12 @@ export function validateMetricTracking(
 ): MetricTracking {
   if (!input || typeof input !== 'object') return invalid();
   const v = input as MetricTracking;
-  const dailySleepQuality = v.dailySleepQuality === undefined
-    ? previous?.dailySleepQuality : v.dailySleepQuality;
-  if (dailySleepQuality !== undefined && typeof dailySleepQuality !== 'boolean') return invalid();
+  const dailySleepQuality =
+    v.dailySleepQuality === undefined
+      ? previous?.dailySleepQuality
+      : v.dailySleepQuality;
+  if (dailySleepQuality !== undefined && typeof dailySleepQuality !== 'boolean')
+    return invalid();
   if (
     v.version !== 1 ||
     !Array.isArray(v.activeIds) ||

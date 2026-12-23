@@ -28,10 +28,14 @@ export class ForumService {
   async getPublishedTopicCounts(ids: string[]) {
     if (!ids.length) return {};
     const topics = await this.topicsRepo.find({
-      where: { id: In(ids), status: ForumContentStatus.PUBLISHED, deletedAt: IsNull() },
+      where: {
+        id: In(ids),
+        status: ForumContentStatus.PUBLISHED,
+        deletedAt: IsNull(),
+      },
       select: { id: true, commentsCount: true },
     });
-    return Object.fromEntries(topics.map(t => [t.id, t.commentsCount]));
+    return Object.fromEntries(topics.map((t) => [t.id, t.commentsCount]));
   }
 
   async getUnreadSummary(userId: number): Promise<ForumUnreadSummaryResponse> {

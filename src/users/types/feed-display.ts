@@ -90,7 +90,11 @@ function valid(section: Section, key: string, value: unknown) {
         Array.isArray(value) &&
         value.length === tabs.length + Number(value.includes('my-journey')) &&
         new Set(value).size === value.length &&
-        value.every((id) => typeof id === 'string' && (id === 'my-journey' || tabs.includes(id)))
+        value.every(
+          (id) =>
+            typeof id === 'string' &&
+            (id === 'my-journey' || tabs.includes(id)),
+        )
       );
     return (
       tabs.includes(key) && key !== 'settings' && typeof value === 'boolean'

@@ -29,15 +29,33 @@ const sessions = `SELECT "userId", CASE WHEN "pairingKind"='web' THEN 'web'
   "pairingKind" IS NOT NULL AS linked
   FROM user_sessions WHERE ("pairingKind" IS DISTINCT FROM 'web' OR "createdAt" > (now() AT TIME ZONE 'UTC') - interval '30 days')`;
 
+type DeviceKind = 'web' | 'phone' | 'tablet' | 'android';
+
 export function profileDevices(db: EntityManager, userId: number) {
-  return db.query(
+  return db.query<
+    {
+      kind: DeviceKind;
+      model: string | null;
+      lastOpenedAt: Date | null;
+      linked: boolean;
+    }[]
+  >(
     `SELECT kind, model, "lastOpenedAt", linked FROM (${sessions} AND "userId"=$1) d ORDER BY "lastOpenedAt" DESC NULLS LAST,kind,model`,
     [userId],
   );
 }
 
 export function deviceOverview(db: EntityManager) {
-  return db.query(`WITH d AS (${sessions}), usage AS (
+  return db.query<
+    {
+      kind: DeviceKind | 'all';
+      devices: number;
+      users: number;
+      activeDevices: number;
+      activeUsers: number;
+      linked: number;
+    }[]
+  >(`WITH d AS (${sessions}), usage AS (
     SELECT *, "lastOpenedAt" >= now()-interval '30 days' AS active FROM d
   ) SELECT coalesce(kind,'all') AS kind, count(*)::int AS devices,
     count(DISTINCT "userId")::int AS users,

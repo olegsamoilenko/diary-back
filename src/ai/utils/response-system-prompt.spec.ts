@@ -93,12 +93,25 @@ const base = {
 };
 describe('reviewed journal prompts', () => {
   it('uses separate practice tasks and preserves the shared dialogue prefix', () => {
-    for (const practiceMode of ['stage','reflection'] as const) {
-      const params = {...base, practiceMode, generateShortReflection:true,contextProtocol:'memory_capsules_v2' as const};
-      const first = buildResponseSystemPromptParts({...params,mode:practiceMode==='stage'?'checkin':'entry'});
-      const next = buildResponseSystemPromptParts({...params,mode:practiceMode==='stage'?'checkin_dialog':'dialog'});
+    for (const practiceMode of ['stage', 'reflection'] as const) {
+      const params = {
+        ...base,
+        practiceMode,
+        generateShortReflection: true,
+        contextProtocol: 'memory_capsules_v2' as const,
+      };
+      const first = buildResponseSystemPromptParts({
+        ...params,
+        mode: practiceMode === 'stage' ? 'checkin' : 'entry',
+      });
+      const next = buildResponseSystemPromptParts({
+        ...params,
+        mode: practiceMode === 'stage' ? 'checkin_dialog' : 'dialog',
+      });
       expect(first.dynamicSuffix).toContain('psychological mechanism');
-      expect(first.dynamicSuffix).toContain(practiceMode==='stage'?'small experiment':'initial intention');
+      expect(first.dynamicSuffix).toContain(
+        practiceMode === 'stage' ? 'small experiment' : 'initial intention',
+      );
       expect(first.dynamicSuffix).toContain('fullText');
       expect(next.dynamicSuffix).toContain('Do not restart the exercise');
       expect(next.stablePrefix).toBe(first.stablePrefix);
@@ -106,8 +119,13 @@ describe('reviewed journal prompts', () => {
   });
 
   it('isolates seal psychology and action guidance while preserving the response contract', () => {
-    const params = {...base, sealReflection:true, generateShortReflection:true};
-    const task = (mode:'entry'|'dialog'|'checkin') => buildResponseSystemPromptParts({...params,mode}).dynamicSuffix;
+    const params = {
+      ...base,
+      sealReflection: true,
+      generateShortReflection: true,
+    };
+    const task = (mode: 'entry' | 'dialog' | 'checkin') =>
+      buildResponseSystemPromptParts({ ...params, mode }).dynamicSuffix;
     expect(task('entry')).toContain('RESPONSE TO A SEAL REFLECTION');
     expect(task('entry')).toContain('psychological mechanism');
     expect(task('entry')).toContain('observable outcome');
@@ -120,7 +138,13 @@ describe('reviewed journal prompts', () => {
       expect(task(mode)).toContain('badges=completed challenges');
     }
     expect(task('checkin')).not.toContain('SEAL REFLECTION');
-    expect(buildResponseSystemPromptParts({...base,mode:'entry',generateShortReflection:true}).dynamicSuffix).not.toContain('SEAL REFLECTION');
+    expect(
+      buildResponseSystemPromptParts({
+        ...base,
+        mode: 'entry',
+        generateShortReflection: true,
+      }).dynamicSuffix,
+    ).not.toContain('SEAL REFLECTION');
   });
 
   it.each(['entry', 'checkin'] as const)(

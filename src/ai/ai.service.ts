@@ -894,14 +894,22 @@ export class AiService {
       mode,
     );
     signal?.throwIfAborted();
-    const practiceMode = mode === 'checkin' || mode === 'checkin_dialog' ? 'stage' : 'reflection';
-    const practiceMessage = prompt.find(m => m.role === 'user' &&
-      m.content.startsWith('[PRACTICE_V1] {"mode":"' + practiceMode + '",'));
-    const sealReflection = !practiceMessage && (mode === 'entry' || mode === 'dialog') &&
-      prompt.some(m => m.content.startsWith('[SEAL_REFLECTION_V1] {'));
-    const systemPromptParams = {
+    const practiceMode =
+      mode === 'checkin' || mode === 'checkin_dialog' ? 'stage' : 'reflection';
+    const practiceMessage = prompt.find(
+      (m) =>
+        m.role === 'user' &&
+        m.content.startsWith('[PRACTICE_V1] {"mode":"' + practiceMode + '",'),
+    );
+    const sealReflection =
+      !practiceMessage &&
+      (mode === 'entry' || mode === 'dialog') &&
+      prompt.some((m) => m.content.startsWith('[SEAL_REFLECTION_V1] {'));
+    const systemPromptParams: Parameters<
+      typeof buildResponseSystemPromptParts
+    >[0] = {
       sealReflection,
-      practiceMode: practiceMessage ? practiceMode as 'stage' | 'reflection' : undefined,
+      practiceMode: practiceMessage ? practiceMode : undefined,
       visibleResponseTokens: visibleTokens,
       imageGeneration: imageGenerationSupported && imageGenerationEnabled(),
       imageReferences: imageReferencesSupported,
@@ -939,10 +947,15 @@ export class AiService {
     });
 
     if (practiceMessage) {
-      prompt = [practiceMessage, ...prompt.filter(m => m !== practiceMessage)];
+      prompt = [
+        practiceMessage,
+        ...prompt.filter((m) => m !== practiceMessage),
+      ];
     } else if (sealReflection) {
-      const primary = prompt.find(m => m.content.startsWith('[SEAL_REFLECTION_V1] {'))!;
-      prompt = [primary, ...prompt.filter(m => m !== primary)];
+      const primary = prompt.find((m) =>
+        m.content.startsWith('[SEAL_REFLECTION_V1] {'),
+      )!;
+      prompt = [primary, ...prompt.filter((m) => m !== primary)];
     }
     const journey = prompt.some((m) => m.content.startsWith('[MY_JOURNEY] '));
     const eventMarker = prompt.find((m) =>
@@ -1156,7 +1169,11 @@ export class AiService {
       message: lastMessage,
     });
     const receipt =
-      !practiceMessage && !sealReflection && journey && (mode === 'entry' || mode === 'checkin') && !isFirstEntry
+      !practiceMessage &&
+      !sealReflection &&
+      journey &&
+      (mode === 'entry' || mode === 'checkin') &&
+      !isFirstEntry
         ? await reserveJourneyEvent(
             this.journeyRedis,
             userId,
@@ -1170,7 +1187,12 @@ export class AiService {
         : receipt.event.includes('.')
           ? 'achievement tier, not a user level'
           : 'badge';
-      lastMessage.content += '\n[NEW My Journey milestone] ' + receipt.event + ' (' + kind + '). Congratulate only for this event if appropriate. Quote the exact title from MY_JOURNEY unchanged.';
+      lastMessage.content +=
+        '\n[NEW My Journey milestone] ' +
+        receipt.event +
+        ' (' +
+        kind +
+        '). Congratulate only for this event if appropriate. Quote the exact title from MY_JOURNEY unchanged.';
     }
     const promptAccountingParts =
       this.buildResponsePromptAccountingParts(promptMessageParts);
@@ -8031,7 +8053,8 @@ NEMORY RESPONSE:
   }
 
   async sealMemoryBudget(userId: number) {
-    const plan = await this.subscriptionUsageService.getEffectiveAiBasePlanId(userId);
+    const plan =
+      await this.subscriptionUsageService.getEffectiveAiBasePlanId(userId);
     return plan === 'pro-m1' ? 12000 : plan === 'base-m1' ? 9000 : 6000;
   }
 

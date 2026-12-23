@@ -1,5 +1,8 @@
 import { getForumNewCommentPushText } from '../push-notifications/utils/getForumNewCommentPushText';
-import { forumCommentPublished, forumUnreadChanges } from '../forum/unread-changes';
+import {
+  forumCommentPublished,
+  forumUnreadChanges,
+} from '../forum/unread-changes';
 import { ForumService } from '../forum/services/forum.service';
 import { Inject, forwardRef, UseGuards, SetMetadata } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -15,7 +18,12 @@ import { Repository } from 'typeorm';
 import { Subscription } from 'rxjs';
 import { UsersService } from '../users/users.service';
 import { UserSession } from './entities/user-session.entity';
-import { AiCreditCycleId, PlanGuard, EmbeddingIndexRoute, isCoveredJournalIndex } from '../ai/guards/plan.guard';
+import {
+  AiCreditCycleId,
+  PlanGuard,
+  EmbeddingIndexRoute,
+  isCoveredJournalIndex,
+} from '../ai/guards/plan.guard';
 import { EmbeddingBatchService } from '../ai/embeddings/embedding-batch.service';
 import { AiService } from '../ai/ai.service';
 import type { WebDialogCapsule } from './web-entry.guard';
@@ -45,7 +53,12 @@ type SettingsEvents = {
   }) => void;
   journal_changed: () => void;
 };
-type SessionData = { owner: number; deviceId: string; loadingForum?: boolean; loadingUnread?: boolean };
+type SessionData = {
+  owner: number;
+  deviceId: string;
+  loadingForum?: boolean;
+  loadingUnread?: boolean;
+};
 
 // Same Socket.IO server as mobile. Revalidate the web session before reading topics or sending AI requests.
 @WebSocketGateway({ namespace: '/web-settings' })
@@ -86,18 +99,33 @@ export class WebSettingsGateway {
       namespace.to(String(id)).emit('settings_changed'),
     );
     this.changes.add(
-      forumCommentPublished.subscribe(({ userId, topicId, commentId, reply, authorName, topicTitle }) => {
-        const room = String(userId);
-        if (!namespace.adapter.rooms.has(room)) return;
-        const texts = Object.fromEntries(['uk', 'en', 'pl', 'de'].map(locale => [
-          locale, getForumNewCommentPushText({ locale, isReplyToRecipient: reply, authorName, topicTitle }),
-        ]));
-        namespace.to(room).emit('forum_comment', { topicId, commentId, reply, texts });
-      }),
+      forumCommentPublished.subscribe(
+        ({ userId, topicId, commentId, reply, authorName, topicTitle }) => {
+          const room = String(userId);
+          if (!namespace.adapter.rooms.has(room)) return;
+          const texts = Object.fromEntries(
+            ['uk', 'en', 'pl', 'de'].map((locale) => [
+              locale,
+              getForumNewCommentPushText({
+                locale,
+                isReplyToRecipient: reply,
+                authorName,
+                topicTitle,
+              }),
+            ]),
+          );
+          namespace
+            .to(room)
+            .emit('forum_comment', { topicId, commentId, reply, texts });
+        },
+      ),
     );
     this.changes.add(
       forumUnreadChanges.subscribe((id) => {
-        (id === null ? namespace : namespace.to(String(id))).emit('community_changed', { feed: id === null });
+        (id === null ? namespace : namespace.to(String(id))).emit(
+          'community_changed',
+          { feed: id === null },
+        );
       }),
     );
     this.changes.add(
@@ -185,32 +213,50 @@ export class WebSettingsGateway {
   @EmbeddingIndexRoute()
   @UseGuards(WebEntryGuard, PlanGuard)
   async journalIndex(
-    @MessageBody() data: {owner:number;content:string},
+    @MessageBody() data: { owner: number; content: string },
     @ConnectedSocket() client: AuthenticatedSocket,
   ) {
-    if (!this.sealEmbeddings || client.disconnected || client.user?.id !== data.owner ||
-        data.content.length > 24000) return {error:true};
+    if (
+      !this.sealEmbeddings ||
+      client.disconnected ||
+      client.user?.id !== data.owner ||
+      data.content.length > 24000
+    )
+      return { error: true };
     const result = await this.sealEmbeddings.generate({
-      userId:data.owner, texts:[data.content], indexingOnly:true,
-      planCoversIndex:isCoveredJournalIndex(data),
+      userId: data.owner,
+      texts: [data.content],
+      indexingOnly: true,
+      planCoversIndex: isCoveredJournalIndex(data),
     });
-    return {vector:result.vectors[0]};
+    return { vector: result.vectors[0] };
   }
 
   @SubscribeMessage('web_seal_query')
   @SetMetadata('webSealQuery', true)
   @UseGuards(WebEntryGuard, PlanGuard)
   async sealQuery(
-    @MessageBody() data: {owner:number;content:string},
+    @MessageBody() data: { owner: number; content: string },
     @ConnectedSocket() client: AuthenticatedSocket,
   ) {
-    if (!this.sealEmbeddings || client.disconnected || client.user?.id !== data.owner)
-      return {error:true};
+    if (
+      !this.sealEmbeddings ||
+      client.disconnected ||
+      client.user?.id !== data.owner
+    )
+      return { error: true };
     const settings = await this.users.getUserSettings(data.owner);
-    if (!settings) return {error:true};
+    if (!settings) return { error: true };
     const budget = await this.aiService.sealMemoryBudget(data.owner);
-    const result = await this.sealEmbeddings.generate({userId:data.owner,texts:[data.content]});
-    return {vector:result.vectors[0],budget,model:webModel(settings.aiModel)};
+    const result = await this.sealEmbeddings.generate({
+      userId: data.owner,
+      texts: [data.content],
+    });
+    return {
+      vector: result.vectors[0],
+      budget,
+      model: webModel(settings.aiModel),
+    };
   }
 
   @SubscribeMessage('web_entry_dialog')
@@ -246,33 +292,49 @@ export class WebSettingsGateway {
 
   @SubscribeMessage('web_forum_unread')
   async forumUnread(
-    @MessageBody() input: { topicIds?: unknown; activeId?: unknown } | undefined,
-    @ConnectedSocket() client: Socket<never, SettingsEvents, never, SessionData>,
+    @MessageBody()
+    input: { topicIds?: unknown; activeId?: unknown } | undefined,
+    @ConnectedSocket()
+    client: Socket<never, SettingsEvents, never, SessionData>,
   ) {
     if (client.data.loadingUnread) return { error: true };
     client.data.loadingUnread = true;
     try {
       const { profile, where } = await resolveWebSession(
         webToken(client.handshake.headers.cookie),
-        this.jwt, this.users, this.devices,
+        this.jwt,
+        this.users,
+        this.devices,
       );
-      if (profile.id !== client.data.owner || where.deviceId !== client.data.deviceId || client.disconnected)
+      if (
+        profile.id !== client.data.owner ||
+        where.deviceId !== client.data.deviceId ||
+        client.disconnected
+      )
         return { error: true };
       const validId = (id: unknown): id is string =>
-        typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
+        typeof id === 'string' &&
+        /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
       const active = input?.activeId;
-      const ids = Array.isArray(input?.topicIds) ? input.topicIds.slice(0, 200).filter(validId) : [];
+      const ids = Array.isArray(input?.topicIds)
+        ? input.topicIds.slice(0, 200).filter(validId)
+        : [];
       if (validId(active)) ids.push(active);
       const [summary, totals, session] = await Promise.all([
         this.forum.getUnreadSummary(profile.id),
         this.forum.getPublishedTopicCounts(ids),
-        validId(active) ? this.forum.getTopicUnreadSession(profile.id, active).catch(() => null) : null,
+        validId(active)
+          ? this.forum
+              .getTopicUnreadSession(profile.id, active)
+              .catch(() => null)
+          : null,
       ]);
       return {
         totalUnreadCount: summary.totalUnreadCount,
         watchingUnreadCount: summary.watchingUnreadCount,
         topics: Object.entries(totals).map(([id, commentsCount]) => ({
-          id, commentsCount,
+          id,
+          commentsCount,
           unreadCount: summary.unreadCountsByTopicId[id] ?? 0,
           isNew: !!summary.newByTopicId[id],
         })),
@@ -304,7 +366,9 @@ export class WebSettingsGateway {
       !Number.isInteger(page) ||
       page < 1 ||
       page > 1000 ||
-      (typeof category !== 'string' && (!Array.isArray(category) || category.some(id => typeof id !== 'string')))
+      (typeof category !== 'string' &&
+        (!Array.isArray(category) ||
+          !category.every((id): id is string => typeof id === 'string')))
     )
       return { error: true };
     client.data.loadingForum = true;
@@ -322,18 +386,29 @@ export class WebSettingsGateway {
       )
         return { error: true };
       const categories = await this.categories.findAllActive();
-      const selected = category === 'all' ? [] : Array.isArray(category) ? category : [category];
-      const allowed = new Set(categories.map(c => c.id));
-      if (selected.length > allowed.size || selected.some(id => !allowed.has(id)))
+      const selected: string[] =
+        category === 'all'
+          ? []
+          : Array.isArray(category)
+            ? category
+            : [category];
+      const allowed = new Set(categories.map((c) => c.id));
+      if (
+        selected.length > allowed.size ||
+        selected.some((id) => !allowed.has(id))
+      )
         return { error: true };
-      const [summary, result] = await Promise.all([this.forum.getUnreadSummary(profile.id), this.topics.getTopics({
-        userId: profile.id,
-        sort: sort as ForumTopicsSort,
-        showTopics: showTopics as ForumShowTopics,
-        categories: [...new Set<string>(selected)],
-        page,
-        limit: 30,
-      })]);
+      const [summary, result] = await Promise.all([
+        this.forum.getUnreadSummary(profile.id),
+        this.topics.getTopics({
+          userId: profile.id,
+          sort: sort as ForumTopicsSort,
+          showTopics: showTopics as ForumShowTopics,
+          categories: [...new Set<string>(selected)],
+          page,
+          limit: 30,
+        }),
+      ]);
       return {
         categories: categories.map(({ id, title, slug, description }) => ({
           description,
@@ -349,7 +424,10 @@ export class WebSettingsGateway {
             content,
             categoryId,
             createdAt,
-            authorProfile, authorId, viewsCount, isEdited,
+            authorProfile,
+            authorId,
+            viewsCount,
+            isEdited,
             type,
             commentsCount,
             likesCount,
@@ -361,11 +439,13 @@ export class WebSettingsGateway {
             categoryId,
             createdAt,
             unreadCount: summary.unreadCountsByTopicId[id] ?? 0,
-            username: authorProfile?.username?.trim() || authorProfile?.displayName,
+            username:
+              authorProfile?.username?.trim() || authorProfile?.displayName,
             unknown: !authorId || !authorProfile,
             avatarUrl: authorProfile?.avatarUrl,
             isNew: !!summary.newByTopicId[id],
-            viewsCount, isEdited,
+            viewsCount,
+            isEdited,
             type,
             commentsCount,
             likesCount,

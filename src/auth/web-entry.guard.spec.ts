@@ -21,7 +21,10 @@ jest.mock('../ai/gateway/ai.gateway', () => ({ AiGateway: class {} }));
 jest.mock('../users/users.service', () => ({ UsersService: class {} }));
 jest.mock('../ai/guards/plan.guard', () => ({
   PlanGuard: class {},
-  EmbeddingIndexRoute: () => jest.requireActual<typeof import('@nestjs/common')>('@nestjs/common').SetMetadata('testIndex',true),
+  EmbeddingIndexRoute: () =>
+    jest
+      .requireActual<typeof import('@nestjs/common')>('@nestjs/common')
+      .SetMetadata('testIndex', true),
   isCoveredJournalIndex: () => false,
   AiCreditCycleId: (field: string) =>
     jest
@@ -38,11 +41,16 @@ const turn = {
   timeZone: 'Europe/Kyiv',
 };
 
-it('limits index admission to the authenticated journal indexing handler',()=>{
-  const route=WebSettingsGateway.prototype.journalIndex;
-  expect(Reflect.getMetadata('testIndex',route)).toBe(true);
-  expect(Reflect.getMetadata('__guards__',route)).toEqual([WebEntryGuard,PlanGuard]);
-  expect(Reflect.getMetadata('testIndex',WebSettingsGateway.prototype.sealQuery)).toBeUndefined();
+it('limits index admission to the authenticated journal indexing handler', () => {
+  const route = WebSettingsGateway.prototype.journalIndex;
+  expect(Reflect.getMetadata('testIndex', route)).toBe(true);
+  expect(Reflect.getMetadata('__guards__', route)).toEqual([
+    WebEntryGuard,
+    PlanGuard,
+  ]);
+  expect(
+    Reflect.getMetadata('testIndex', WebSettingsGateway.prototype.sealQuery),
+  ).toBeUndefined();
 });
 
 it('requires the web session and shared plan guard for period generation', async () => {
@@ -187,7 +195,12 @@ it('scopes forum reads to the current paired device and returns only public fiel
   }));
   const deps = {
     topics: { getTopics },
-    forum: { getUnreadSummary: async () => ({ unreadCountsByTopicId: {}, newByTopicId: {} }) },
+    forum: {
+      getUnreadSummary: async () => ({
+        unreadCountsByTopicId: {},
+        newByTopicId: {},
+      }),
+    },
     categories: { findAllActive: async () => [] },
   };
   const client = {
@@ -218,20 +231,34 @@ it('scopes forum reads to the current paired device and returns only public fiel
     expect.objectContaining({ userId: 7 }),
   );
   expect(JSON.parse(JSON.stringify(result))).toEqual({
-    items: [{ title: 'Title', username: 'Name', unreadCount: 0, unknown: true, isNew: false }],
+    items: [
+      {
+        title: 'Title',
+        username: 'Name',
+        unreadCount: 0,
+        unknown: true,
+        isNew: false,
+      },
+    ],
     categories: [],
     hasMore: false,
   });
   const active = [{ id: 'a' }, { id: 'b' }];
   const multi = (category: string[]) => {
-    session.mockResolvedValueOnce({ profile: { id: 7 }, where: { deviceId: 'abc' } });
+    session.mockResolvedValueOnce({
+      profile: { id: 7 },
+      where: { deviceId: 'abc' },
+    });
     return WebSettingsGateway.prototype.forumTopics.call(
       { ...deps, categories: { findAllActive: async () => active } },
-      { ...query, category }, client,
+      { ...query, category },
+      client,
     );
   };
   await multi(['a', 'b']);
-  expect(getTopics).toHaveBeenLastCalledWith(expect.objectContaining({ categories: ['a', 'b'] }));
+  expect(getTopics).toHaveBeenLastCalledWith(
+    expect.objectContaining({ categories: ['a', 'b'] }),
+  );
   expect(await multi(['a', 'unknown'])).toEqual({ error: true });
   expect(getTopics).toHaveBeenCalledTimes(2);
 });
